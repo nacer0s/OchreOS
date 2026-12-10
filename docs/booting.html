@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#1c1917">
+  <title>First QEMU boot — OchreOS</title>
+  <link rel="stylesheet" href="styles.css">
+  <style>
+    .doc { max-width: 900px; margin: 0 auto; padding: 70px 32px 110px; }
+    .doc h1 { font-family: Georgia, serif; font-size: clamp(52px,8vw,84px); line-height: .95; letter-spacing: -.05em; }
+    .doc h2 { margin-top: 50px; font-family: Georgia, serif; font-size: 34px; }
+    .doc p, .doc li { color: var(--muted); line-height: 1.75; }
+    .doc pre { overflow-x: auto; background: #292622; color: #f5ede2; border-radius: 18px; padding: 24px; line-height: 1.7; }
+    .doc code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .doc a { color: var(--ochre-dark); text-decoration: underline; text-underline-offset: 3px; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="index.html"><span class="brand-mark"><span></span></span><span>OchreOS</span></a>
+    <nav class="nav" aria-label="Documentation"><a href="index.html#progress">Progress</a><a href="https://github.com/nacer0s/OchreOS">Source</a></nav>
+  </header>
+  <main class="doc">
+    <p class="section-kicker">Verified guide</p>
+    <h1>First direct-kernel <em>QEMU boot</em></h1>
+    <p>On 2026-12-11, OchreOS reached a Rust PID 1 under Linux 7.3.8 in QEMU. PID 1 mounted procfs, sysfs, and devtmpfs, initialized signal-fd lifecycle handling, started the separate probe service, and ran the test-only controlled-shutdown path.</p>
+
+    <h2>Build inputs</h2>
+    <p>Run these commands from the repository root:</p>
+    <pre><code>cargo run -p ochre-build -- doctor
+cargo run -p ochre-build -- kernel-build
+cargo build -p ochre-init -p ochre-probe-service
+cargo run -p ochre-image -- initramfs --init target/debug/ochre-init --service target/debug/ochre-probe --output out/ochre-initramfs.cpio</code></pre>
+
+    <h2>Automated smoke boot</h2>
+    <pre><code>cargo run -p ochre-build -- qemu-smoke</code></pre>
+    <p>The smoke test waits up to 60 seconds for the probe marker, validates the Linux banner and `/init` launch, rejects mount failures, and writes <code>out/qemu-smoke-serial.log</code>.</p>
+
+    <h2>Verified markers</h2>
+    <pre><code>Run /init as init process
+OchreOS: Rust PID 1 starting
+OchreOS: early mounts complete
+OchreOS: lifecycle signal handling ready
+OchreOS: PID 1 supervising probe service
+OchreOS: probe service online</code></pre>
+
+    <h2>Interactive boot</h2>
+    <pre><code>cargo run -p ochre-build -- qemu</code></pre>
+    <p>QEMU uses Q35, 2 GiB RAM, two virtual CPUs, direct kernel boot, and a serial console. Press Ctrl-C to stop the interactive VM.</p>
+
+    <h2>Test-only shutdown</h2>
+    <pre><code>cargo build -p ochre-init -p ochre-probe-service --features ochre-probe-service/shutdown-test
+cargo run -p ochre-image -- initramfs --init target/debug/ochre-init --service target/debug/ochre-probe --output out/ochre-initramfs.cpio
+cargo run -p ochre-build -- qemu</code></pre>
+    <p>Expected final markers include <code>shutdown requested</code> and the kernel's <code>reboot: Power down</code>. Rebuild the normal probe afterward before running the standard smoke test.</p>
+
+    <p><a href="index.html">← Return to the OchreOS overview</a></p>
+  </main>
+</body>
+</html>

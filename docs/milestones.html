@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#1c1917">
+  <title>Milestones — OchreOS</title>
+  <link rel="stylesheet" href="styles.css">
+  <style>
+    .doc { max-width: 980px; margin: 0 auto; padding: 70px 32px 110px; }
+    .doc h1 { font-family: Georgia, serif; font-size: clamp(52px,8vw,84px); line-height: .95; letter-spacing: -.05em; }
+    .milestone { display: grid; grid-template-columns: 160px 1fr; gap: 28px; border-top: 1px solid var(--line); padding: 38px 0; }
+    .milestone small { color: var(--ochre-dark); text-transform: uppercase; letter-spacing: .12em; font-weight: 800; }
+    .milestone h2 { margin: 0 0 12px; font-family: Georgia, serif; font-size: 34px; }
+    .milestone p, .milestone li { color: var(--muted); line-height: 1.65; }
+    .done { width: 72px; height: 72px; display: grid; place-items: center; border-radius: 50%; background: #91bd7d; color: #25221f; font-size: 24px; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="index.html"><span class="brand-mark"><span></span></span><span>OchreOS</span></a>
+    <nav class="nav" aria-label="Documentation"><a href="index.html#roadmap">Roadmap</a><a href="https://github.com/nacer0s/OchreOS">Source</a></nav>
+  </header>
+  <main class="doc">
+    <p class="section-kicker">Implementation plan</p>
+    <h1>Milestones</h1>
+
+    <section class="milestone">
+      <div class="done">✓</div>
+      <div><small>Milestone 1 — complete</small><h2>Workspace and kernel</h2><p>A Rust-first Cargo workspace, pinned Linux 7.3.8 source, reproducible out-of-tree build directory, and reviewed kernel configuration fragment.</p></div>
+    </section>
+
+    <section class="milestone">
+      <div class="done">✓</div>
+      <div><small>Milestone 2 — complete</small><h2>Rust initramfs and first boot</h2><p>Rust <code>newc</code> packaging, static no_std PID 1, procfs/sysfs/devtmpfs mounts, external service execution, supervision, signal handling, and direct-kernel QEMU boot.</p></div>
+    </section>
+
+    <section class="milestone">
+      <div><small>Milestone 3 — current</small><h2>Base system and service lifecycle</h2><ul><li>Structured service definitions and restart policy</li><li>Dependency ordering and exit-status handling</li><li>Device events and a minimal Rust utility set</li><li>Automated QEMU lifecycle tests</li></ul></div>
+    </section>
+
+    <section class="milestone">
+      <div><small>Milestone 4 — next</small><h2>Display and input foundation</h2><p>QEMU virtio and selected Intel DRM drivers, DRM/KMS discovery, evdev, a Rust software renderer, and a verified fallback with no supported device.</p></div>
+    </section>
+
+    <section class="milestone">
+      <div><small>Milestone 5 — later</small><h2>Forma desktop</h2><p>Compositor primitives, native surfaces, focus and input, Material 3 expressive components, motion, icons, and the first desktop shell.</p></div>
+    </section>
+  </main>
+</body>
+</html>
