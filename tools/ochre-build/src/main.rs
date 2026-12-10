@@ -273,6 +273,13 @@ fn qemu_smoke(root: &Path) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    let expected_version = match kernel_version(&root) {
+        Ok(version) => version,
+        Err(error) => {
+            eprintln!("error: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
     let serial_log = root.join("out/qemu-smoke-serial.log");
     let serial_target = format!("file:{}", serial_log.display());
     let mut child = match qemu_command(&kernel, &initramfs, &serial_target)
@@ -294,11 +301,20 @@ fn qemu_smoke(root: &Path) -> ExitCode {
         if output.contains("OchreOS: early mounts attempted; PID 1 idling") {
             let _ = child.kill();
             let _ = child.wait();
-            println!(
-                "QEMU boot smoke test passed; serial log: {}",
-                serial_log.display()
-            );
-            return ExitCode::SUCCESS;
+            return match validate_boot_log(&output, &expected_version) {
+                Ok(()) => {
+                    println!(
+                        "QEMU boot smoke test passed; serial log: {}",
+                        serial_log.display()
+                    );
+                    ExitCode::SUCCESS
+                }
+                Err(error) => {
+                    eprintln!("QEMU boot smoke test failed: {error}");
+                    eprintln!("Serial output:\n{output}");
+                    ExitCode::FAILURE
+                }
+            };
         }
         match child.try_wait() {
             Ok(Some(status)) => {
@@ -322,6 +338,28 @@ fn qemu_smoke(root: &Path) -> ExitCode {
         }
         thread::sleep(Duration::from_millis(100));
     }
+}
+
+fn validate_boot_log(serial: &str, expected_version: &str) -> Result<(), String> {
+    if !serial.contains(&format!("Linux version {expected_version}")) {
+        return Err(format!("expected Linux {expected_version} boot banner"));
+    }
+    if !serial.contains("Run /init as init process") {
+        return Err("kernel did not report launching /init".to_owned());
+    }
+    if !serial.contains("OchreOS: Rust PID 1 starting") {
+        return Err("Rust PID 1 start marker is missing".to_owned());
+    }
+    if !serial.contains("OchreOS: early mounts attempted; PID 1 idling") {
+        return Err("Rust PID 1 ready marker is missing".to_owned());
+    }
+    if serial
+        .lines()
+        .any(|line| line.contains("init: mount ") && line.contains(" failed"))
+    {
+        return Err("one or more early filesystem mounts failed".to_owned());
+    }
+    Ok(())
 }
 
 fn boot_inputs(root: &Path) -> Result<(PathBuf, PathBuf), String> {
@@ -475,6 +513,7 @@ fn parse_make_variable(contents: &str, name: &str) -> Result<u32, String> {
 mod tests {
     use super::{
         apply_config_settings, config_contains, parse_config_fragment, parse_make_variable,
+        validate_boot_log,
     };
 
     #[test]
@@ -507,5 +546,20 @@ mod tests {
         assert!(parse_config_fragment("CONFIG_NO_VALUE\n").is_err());
         assert!(parse_config_fragment("NOT_A_CONFIG=y\n").is_err());
         assert!(parse_config_fragment("CONFIG_EXAMPLE=maybe\n").is_err());
+    }
+
+    #[test]
+    fn accepts_complete_boot_log_without_mount_failures() {
+        let log = "Linux version 7.3.8\\nRun /init as init process\\nOchreOS: Rust PID 1 starting\\nOchreOS: early mounts attempted; PID 1 idling\\n";
+        assert_eq!(validate_boot_log(log, "7.3.8"), Ok(()));
+    }
+
+    #[test]
+    fn rejects_mount_failure_and_missing_kernel_banner() {
+        let mount_failure = "Linux version 7.3.8\\nRun /init as init process\\nOchreOS: Rust PID 1 starting\\ninit: mount /proc failed\\nOchreOS: early mounts attempted; PID 1 idling\\n";
+        assert!(validate_boot_log(mount_failure, "7.3.8").is_err());
+        assert!(
+            validate_boot_log("OchreOS: early mounts attempted; PID 1 idling\\n", "7.3.8").is_err()
+        );
     }
 }
