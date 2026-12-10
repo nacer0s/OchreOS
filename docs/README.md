@@ -7,6 +7,8 @@ This documentation is developed alongside the implementation. Each phase should 
 - [Workspace architecture and boundaries](architecture/workspace.md)
 - [Host setup and toolchain verification](development/host-setup.md)
 - [PID 1 bootstrap prototype](development/pid1.md)
+- [Service-supervision prototype](development/service-supervision.md)
+- [External Rust service execution](development/external-service.md)
 - [Kernel configuration](development/kernel-config.md)
 - [Rust initramfs packaging](development/initramfs.md)
 - [First QEMU boot](development/booting.md)

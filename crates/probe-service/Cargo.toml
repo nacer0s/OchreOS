@@ -1,0 +1,18 @@
+[package]
+name = "ochre-probe-service"
+version = "0.1.0"
+edition.workspace = true
+build = "build.rs"
+description = "Minimal static Rust service used to test the OchreOS PID 1 supervisor"
+
+[[bin]]
+name = "ochre-probe"
+path = "src/main.rs"
+test = false
+bench = false
+
+[dependencies]
+ochre-linux-abi = { path = "../linux-abi" }
+
+[lints]
+workspace = true

@@ -10,6 +10,14 @@ compile_error!("ochre-linux-abi currently supports x86_64 Linux only");
 
 /// Linux x86_64 syscall number for `read`.
 pub const SYS_READ: usize = 0;
+/// Linux x86_64 syscall number for `fork`.
+pub const SYS_FORK: usize = 57;
+/// Linux x86_64 syscall number for `execve`.
+pub const SYS_EXECVE: usize = 59;
+/// Linux x86_64 syscall number for `wait4`.
+pub const SYS_WAIT4: usize = 61;
+/// Linux x86_64 syscall number for `nanosleep`.
+pub const SYS_NANOSLEEP: usize = 35;
 /// Linux x86_64 syscall number for `write`.
 pub const SYS_WRITE: usize = 1;
 /// Linux x86_64 syscall number for `close`.

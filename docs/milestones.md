@@ -26,7 +26,7 @@ The initial Linux 7.3.8 `bzImage` compiled with GCC 16.2.1 using `ochre-build ke
 
 ## 2. Rust initramfs and first boot — initial single-process boot verified
 
-The deterministic `newc` archive booted under QEMU and reached the no-libc Rust PID 1; procfs, sysfs, and devtmpfs mounts succeeded in the observed VM. PID 1 service supervision, child reaping, controlled shutdown, and repeated automated regression runs remain future work.
+The deterministic `newc` archive booted under QEMU and reached the no-libc Rust PID 1; procfs, sysfs, and devtmpfs mounts succeeded in the observed VM. PID 1 forks, execs, and reaps a separate static Rust probe service. Configurable service definitions, robust supervision policy, controlled shutdown, and repeated automated regression runs remain future work.
 
 1. Specify initramfs directory layout, ownership/mode metadata, deterministic file ordering, and archive format.
 2. Implement a Rust packager; test paths, permissions, symlinks, malformed inputs, and repeatable output.

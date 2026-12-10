@@ -9,6 +9,7 @@ The Rust build tool will invoke Kbuild with an out-of-tree output directory (pla
 ## Initial workspace crates
 
 - `crates/linux-abi` (`ochre-linux-abi`): `no_std` x86_64 Linux syscall ABI primitives. Unsafe operations are isolated and documented. It is not a general libc or POSIX implementation.
+- `crates/probe-service` (`ochre-probe`): minimal static `no_std` service used to validate external process launch.
 - `tools/ochre-build` (`ochre-build`): host-side Rust CLI for prerequisite checks and build orchestration. It is a build tool, not installed userland.
 
 Planned Cargo members will be added when their interfaces and tests are ready: init/service supervision, device management, Rust utilities, graphics/input, Wayland compositor and shell, Forma theme/motion/rendering, native apps, and image tooling.

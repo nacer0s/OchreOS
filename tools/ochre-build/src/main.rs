@@ -46,7 +46,7 @@ fn print_help() {
          kernel-config    Generate the out-of-tree x86_64 kernel config\n\
          kernel-build     Configure and compile the kernel bzImage\n\
          qemu             Boot the kernel and initramfs on QEMU serial\n\
-         qemu-smoke       Boot until PID 1's ready marker or timeout\n\
+         qemu-smoke       Boot until the probe service marker or timeout\n\
          help             Show this help"
     );
 }
@@ -294,11 +294,11 @@ fn qemu_smoke(root: &Path) -> ExitCode {
         }
     };
 
-    println!("Waiting up to 60 seconds for the Rust PID 1 ready marker");
+    println!("Waiting up to 60 seconds for the supervised probe service marker");
     let deadline = Instant::now() + Duration::from_secs(60);
     loop {
         let output = std::fs::read_to_string(&serial_log).unwrap_or_default();
-        if output.contains("OchreOS: early mounts attempted; PID 1 idling") {
+        if output.contains("OchreOS: probe service online") {
             let _ = child.kill();
             let _ = child.wait();
             return match validate_boot_log(&output, &expected_version) {
@@ -318,7 +318,7 @@ fn qemu_smoke(root: &Path) -> ExitCode {
         }
         match child.try_wait() {
             Ok(Some(status)) => {
-                eprintln!("QEMU exited before the PID 1 ready marker: {status}");
+                eprintln!("QEMU exited before the probe service marker: {status}");
                 eprintln!("Serial output:\n{output}");
                 return ExitCode::FAILURE;
             }
@@ -350,8 +350,14 @@ fn validate_boot_log(serial: &str, expected_version: &str) -> Result<(), String>
     if !serial.contains("OchreOS: Rust PID 1 starting") {
         return Err("Rust PID 1 start marker is missing".to_owned());
     }
-    if !serial.contains("OchreOS: early mounts attempted; PID 1 idling") {
-        return Err("Rust PID 1 ready marker is missing".to_owned());
+    if !serial.contains("OchreOS: early mounts complete") {
+        return Err("Rust PID 1 mount-complete marker is missing".to_owned());
+    }
+    if !serial.contains("OchreOS: PID 1 supervising probe service") {
+        return Err("PID 1 did not enter its service supervision loop".to_owned());
+    }
+    if !serial.contains("OchreOS: probe service online") {
+        return Err("probe service start marker is missing".to_owned());
     }
     if serial
         .lines()
@@ -550,16 +556,14 @@ mod tests {
 
     #[test]
     fn accepts_complete_boot_log_without_mount_failures() {
-        let log = "Linux version 7.3.8\\nRun /init as init process\\nOchreOS: Rust PID 1 starting\\nOchreOS: early mounts attempted; PID 1 idling\\n";
+        let log = "Linux version 7.3.8\nRun /init as init process\nOchreOS: Rust PID 1 starting\nOchreOS: early mounts complete\nOchreOS: PID 1 supervising probe service\nOchreOS: probe service online\n";
         assert_eq!(validate_boot_log(log, "7.3.8"), Ok(()));
     }
 
     #[test]
     fn rejects_mount_failure_and_missing_kernel_banner() {
-        let mount_failure = "Linux version 7.3.8\\nRun /init as init process\\nOchreOS: Rust PID 1 starting\\ninit: mount /proc failed\\nOchreOS: early mounts attempted; PID 1 idling\\n";
+        let mount_failure = "Linux version 7.3.8\nRun /init as init process\nOchreOS: Rust PID 1 starting\ninit: mount /proc failed\nOchreOS: early mounts complete\nOchreOS: PID 1 supervising probe service\nOchreOS: probe service online\n";
         assert!(validate_boot_log(mount_failure, "7.3.8").is_err());
-        assert!(
-            validate_boot_log("OchreOS: early mounts attempted; PID 1 idling\\n", "7.3.8").is_err()
-        );
+        assert!(validate_boot_log("OchreOS: probe service online\n", "7.3.8").is_err());
     }
 }

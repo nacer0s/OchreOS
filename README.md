@@ -9,11 +9,12 @@ This is the initial boot-foundation milestone. The repository currently contains
 - `ochre-linux-abi`: a `no_std` crate for direct Linux x86_64 syscall entry.
 - `ochre-build`: a Rust host-side build and environment inspection CLI.
 - `ochre-init`: a minimal `no_std` PID 1 prototype with no C runtime dependency.
+- `ochre-probe`: a separate static Rust service used to verify `fork`/`execve`/`wait4`.
 - `ochre-image`: a Rust `newc` initramfs packager.
 - A pinned Linux 7.3.8 source checkout at `kernel/`.
 - Design, host setup, and staged implementation documentation under `docs/`.
 
-A minimal serial-console QEMU boot now reaches a Rust PID 1 that mounts procfs, sysfs, and devtmpfs, then idles. This is a boot-validation baseline, not a usable operating system: there is no service supervisor, interactive shell, desktop, or disk image yet. See [the verified boot guide](docs/development/booting.md).
+A minimal serial-console QEMU boot now reaches a Rust PID 1 that mounts procfs, sysfs, and devtmpfs, then forks, execs, and reaps a separate static Rust probe service. This is a boot-validation baseline, not a usable operating system: configurable service management, interactive shell, desktop, and disk image are not implemented yet. See [the verified boot guide](docs/development/booting.md).
 
 ## Quick start
 

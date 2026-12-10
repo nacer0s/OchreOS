@@ -18,17 +18,21 @@ struct Entry<'a> {
     device_minor: u32,
 }
 
-/// Write an uncompressed `newc` initramfs containing a Rust PID 1.
+/// Write an uncompressed `newc` initramfs containing PID 1 and one Rust service.
 ///
-/// The archive has root and `/dev` directories, `/dev/console` (character
-/// device 5:1), the supplied executable as `/init`, and the required trailer.
-/// Ownership and modification times are fixed to zero so identical inputs
-/// produce byte-identical output.
-pub fn write_initramfs<W: Write>(writer: &mut W, init_binary: &[u8]) -> io::Result<()> {
-    if init_binary.len() > u32::MAX as usize {
+/// The archive has root, `/dev`, `/proc`, `/sbin`, and `/sys` directories;
+/// `/dev/console` (character device 5:1); `/init`; and the probe executable at
+/// `/sbin/ochre-probe`. Ownership and modification times are fixed to zero so
+/// identical inputs produce byte-identical output.
+pub fn write_initramfs<W: Write>(
+    writer: &mut W,
+    init_binary: &[u8],
+    service_binary: &[u8],
+) -> io::Result<()> {
+    if init_binary.len() > u32::MAX as usize || service_binary.len() > u32::MAX as usize {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            "init binary exceeds the newc 32-bit file-size limit",
+            "binary exceeds the newc 32-bit file-size limit",
         ));
     }
 
@@ -70,6 +74,22 @@ pub fn write_initramfs<W: Write>(writer: &mut W, init_binary: &[u8]) -> io::Resu
             mode: MODE_DIRECTORY | 0o755,
             nlink: 2,
             data: &[],
+            device_major: 0,
+            device_minor: 0,
+        },
+        Entry {
+            name: b"sbin",
+            mode: MODE_DIRECTORY | 0o755,
+            nlink: 2,
+            data: &[],
+            device_major: 0,
+            device_minor: 0,
+        },
+        Entry {
+            name: b"sbin/ochre-probe",
+            mode: MODE_REGULAR | 0o755,
+            nlink: 1,
+            data: service_binary,
             device_major: 0,
             device_minor: 0,
         },
@@ -175,7 +195,7 @@ mod tests {
     #[test]
     fn creates_expected_initramfs_entries_and_console_node() {
         let mut archive = Vec::new();
-        write_initramfs(&mut archive, b"rust-init").unwrap();
+        write_initramfs(&mut archive, b"rust-init", b"rust-probe").unwrap();
         let entries = parse_entries(&archive);
         let names: Vec<_> = entries.iter().map(|(name, _, _)| name.as_str()).collect();
         assert_eq!(
@@ -186,6 +206,8 @@ mod tests {
                 "dev/console",
                 "init",
                 "proc",
+                "sbin",
+                "sbin/ochre-probe",
                 "sys",
                 "TRAILER!!!"
             ]
@@ -196,14 +218,16 @@ mod tests {
         assert_eq!((console[9], console[10]), (5, 1));
         assert_eq!(entries[3].2, b"rust-init");
         assert_eq!(entries[3].1[1], MODE_REGULAR | 0o755);
+        assert_eq!(entries[6].2, b"rust-probe");
+        assert_eq!(entries[6].1[1], MODE_REGULAR | 0o755);
     }
 
     #[test]
     fn output_is_deterministic_for_same_init_binary() {
         let mut first = Vec::new();
         let mut second = Vec::new();
-        write_initramfs(&mut first, b"same input").unwrap();
-        write_initramfs(&mut second, b"same input").unwrap();
+        write_initramfs(&mut first, b"same input", b"same service").unwrap();
+        write_initramfs(&mut second, b"same input", b"same service").unwrap();
         assert_eq!(first, second);
     }
 }

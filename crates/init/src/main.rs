@@ -2,10 +2,17 @@
 #![no_main]
 
 use core::panic::PanicInfo;
-use ochre_linux_abi::{SYS_EXIT_GROUP, SYS_MOUNT, SYS_PAUSE, SYS_WRITE, errno, syscall6};
+use ochre_linux_abi::{
+    SYS_EXECVE, SYS_EXIT_GROUP, SYS_FORK, SYS_MOUNT, SYS_NANOSLEEP, SYS_WAIT4, SYS_WRITE, errno,
+    syscall6,
+};
 
 const START_MESSAGE: &[u8] = b"OchreOS: Rust PID 1 starting\n";
-const READY_MESSAGE: &[u8] = b"OchreOS: early mounts attempted; PID 1 idling\n";
+const READY_MESSAGE: &[u8] = b"OchreOS: early mounts complete\n";
+const SUPERVISOR_MESSAGE: &[u8] = b"OchreOS: PID 1 supervising probe service\n";
+const RESTART_MESSAGE: &[u8] = b"OchreOS: probe service exited; restarting\n";
+const FORK_FAILURE_MESSAGE: &[u8] = b"OchreOS: fork failed; retrying\n";
+const WAIT_FAILURE_MESSAGE: &[u8] = b"OchreOS: wait4 failed; retrying\n";
 const PANIC_MESSAGE: &[u8] = b"OchreOS: PID 1 panic\n";
 
 core::arch::global_asm!(
@@ -21,8 +28,9 @@ core::arch::global_asm!(
 /// The kernel transfers control through the assembly entrypoint when this
 /// executable is PID 1. The trampoline establishes the SysV call alignment.
 ///
-/// This bring-up version mounts the basic kernel filesystems and remains alive
-/// as PID 1. Service supervision and child reaping are subsequent work.
+/// This bring-up version mounts the basic kernel filesystems, forks an embedded
+/// probe service, and restarts it if it exits. External service execution,
+/// signal policy, and controlled shutdown are subsequent work.
 #[unsafe(no_mangle)]
 pub extern "C" fn ochre_init_main() -> ! {
     write_console(START_MESSAGE);
@@ -45,14 +53,102 @@ pub extern "C" fn ochre_init_main() -> ! {
         b"init: mount /dev failed\n",
     );
     write_console(READY_MESSAGE);
+    supervise_probe_service()
+}
 
+fn supervise_probe_service() -> ! {
     loop {
-        // SAFETY: pause has no pointer arguments. EINTR is expected when a
-        // signal is delivered; PID 1 remains alive until a later supervisor
-        // implementation defines signal and shutdown behavior.
-        unsafe {
-            syscall6(SYS_PAUSE, 0, 0, 0, 0, 0, 0);
+        // SAFETY: fork takes no arguments. This PID 1 is single-threaded, and
+        // the child immediately enters its own service loop.
+        let child_pid = unsafe { syscall6(SYS_FORK, 0, 0, 0, 0, 0, 0) };
+        if child_pid == 0 {
+            exec_probe_service();
         }
+        if errno(child_pid).is_some() {
+            write_console(FORK_FAILURE_MESSAGE);
+            sleep_briefly();
+            continue;
+        }
+
+        write_console(SUPERVISOR_MESSAGE);
+        let mut status = 0_i32;
+        loop {
+            // SAFETY: status points to writable stack storage. wait4 blocks on
+            // this child, the options are zero, and rusage is not requested.
+            let waited = unsafe {
+                syscall6(
+                    SYS_WAIT4,
+                    child_pid as u64,
+                    (&mut status as *mut i32) as u64,
+                    0,
+                    0,
+                    0,
+                    0,
+                )
+            };
+            if waited == child_pid {
+                break;
+            }
+            if errno(waited) == Some(4) {
+                continue;
+            }
+            if errno(waited).is_some() {
+                write_console(WAIT_FAILURE_MESSAGE);
+                break;
+            }
+        }
+        write_console(RESTART_MESSAGE);
+        sleep_briefly();
+    }
+}
+
+fn exec_probe_service() -> ! {
+    let path = b"/sbin/ochre-probe\0";
+    let argv: [*const u8; 2] = [path.as_ptr(), core::ptr::null()];
+    let envp: [*const u8; 1] = [core::ptr::null()];
+    // SAFETY: path, argv, and envp are NUL-terminated static/local arrays that
+    // remain valid during execve. The kernel copies them before replacing this
+    // process image. The executable is included in the initramfs.
+    let result = unsafe {
+        syscall6(
+            SYS_EXECVE,
+            path.as_ptr() as u64,
+            argv.as_ptr() as u64,
+            envp.as_ptr() as u64,
+            0,
+            0,
+            0,
+        )
+    };
+    if errno(result).is_some() {
+        write_console(b"OchreOS: execve /sbin/ochre-probe failed\n");
+    }
+    exit(127)
+}
+
+#[repr(C)]
+struct KernelTimespec {
+    seconds: i64,
+    nanoseconds: i64,
+}
+
+fn sleep_briefly() {
+    let delay = KernelTimespec {
+        seconds: 0,
+        nanoseconds: 250_000_000,
+    };
+    // SAFETY: delay points to a valid kernel timespec for the duration of the
+    // call; the remainder pointer is null and may be ignored on interruption.
+    unsafe {
+        syscall6(
+            SYS_NANOSLEEP,
+            (&delay as *const KernelTimespec) as u64,
+            0,
+            0,
+            0,
+            0,
+            0,
+        );
     }
 }
 
