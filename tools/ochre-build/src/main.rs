@@ -1,6 +1,8 @@
 use std::env;
-use std::path::Path;
-use std::process::{Command, ExitCode};
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
 
 fn main() -> ExitCode {
     let mut args = env::args().skip(1);
@@ -19,6 +21,7 @@ fn main() -> ExitCode {
         Some("kernel-config") => kernel_config(Path::new(".")),
         Some("kernel-build") => kernel_build(Path::new(".")),
         Some("qemu") => qemu_boot(Path::new(".")),
+        Some("qemu-smoke") => qemu_smoke(Path::new(".")),
 
         Some("help") | Some("--help") | Some("-h") | None => {
             print_help();
@@ -43,6 +46,7 @@ fn print_help() {
          kernel-config    Generate the out-of-tree x86_64 kernel config\n\
          kernel-build     Configure and compile the kernel bzImage\n\
          qemu             Boot the kernel and initramfs on QEMU serial\n\
+         qemu-smoke       Boot until PID 1's ready marker or timeout\n\
          help             Show this help"
     );
 }
@@ -232,43 +236,16 @@ fn kernel_build(root: &Path) -> ExitCode {
 }
 
 fn qemu_boot(root: &Path) -> ExitCode {
-    let root = match root.canonicalize() {
-        Ok(root) => root,
+    let (kernel, initramfs) = match boot_inputs(root) {
+        Ok(inputs) => inputs,
         Err(error) => {
-            eprintln!("error: cannot resolve repository root: {error}");
+            eprintln!("error: {error}");
             return ExitCode::FAILURE;
         }
     };
-    let kernel = root.join("out/kernel/arch/x86/boot/bzImage");
-    let initramfs = root.join("out/ochre-initramfs.cpio");
-    for input in [&kernel, &initramfs] {
-        if !input.is_file() {
-            eprintln!("error: required boot input is missing: {}", input.display());
-            eprintln!("build the kernel and initramfs first; see docs/development/initramfs.md");
-            return ExitCode::FAILURE;
-        }
-    }
 
     println!("Starting QEMU; press Ctrl-C to stop the VM");
-    let status = Command::new("qemu-system-x86_64")
-        .args(["-machine", "q35", "-m", "2048", "-smp", "2"])
-        .arg("-kernel")
-        .arg(&kernel)
-        .arg("-initrd")
-        .arg(&initramfs)
-        .args([
-            "-append",
-            "console=ttyS0,115200 rdinit=/init panic=1",
-            "-display",
-            "none",
-            "-serial",
-            "stdio",
-            "-monitor",
-            "none",
-            "-no-reboot",
-        ])
-        .status();
-    match status {
+    match qemu_command(&kernel, &initramfs, "stdio").status() {
         Ok(status) if status.success() => ExitCode::SUCCESS,
         Ok(status) => {
             eprintln!("QEMU exited with {status}");
@@ -279,6 +256,109 @@ fn qemu_boot(root: &Path) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+fn qemu_smoke(root: &Path) -> ExitCode {
+    let (kernel, initramfs) = match boot_inputs(root) {
+        Ok(inputs) => inputs,
+        Err(error) => {
+            eprintln!("error: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let root = match root.canonicalize() {
+        Ok(root) => root,
+        Err(error) => {
+            eprintln!("error: cannot resolve repository root: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let serial_log = root.join("out/qemu-smoke-serial.log");
+    let serial_target = format!("file:{}", serial_log.display());
+    let mut child = match qemu_command(&kernel, &initramfs, &serial_target)
+        .stdout(Stdio::null())
+        .stderr(Stdio::inherit())
+        .spawn()
+    {
+        Ok(child) => child,
+        Err(error) => {
+            eprintln!("error: could not start QEMU: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+
+    println!("Waiting up to 60 seconds for the Rust PID 1 ready marker");
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let output = std::fs::read_to_string(&serial_log).unwrap_or_default();
+        if output.contains("OchreOS: early mounts attempted; PID 1 idling") {
+            let _ = child.kill();
+            let _ = child.wait();
+            println!(
+                "QEMU boot smoke test passed; serial log: {}",
+                serial_log.display()
+            );
+            return ExitCode::SUCCESS;
+        }
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                eprintln!("QEMU exited before the PID 1 ready marker: {status}");
+                eprintln!("Serial output:\n{output}");
+                return ExitCode::FAILURE;
+            }
+            Err(error) => {
+                eprintln!("error: could not check QEMU status: {error}");
+                let _ = child.kill();
+                let _ = child.wait();
+                return ExitCode::FAILURE;
+            }
+            Ok(None) => {}
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            eprintln!("QEMU boot smoke test timed out; serial output:\n{output}");
+            return ExitCode::FAILURE;
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+}
+
+fn boot_inputs(root: &Path) -> Result<(PathBuf, PathBuf), String> {
+    let root = root
+        .canonicalize()
+        .map_err(|error| format!("cannot resolve repository root: {error}"))?;
+    let kernel = root.join("out/kernel/arch/x86/boot/bzImage");
+    let initramfs = root.join("out/ochre-initramfs.cpio");
+    for input in [&kernel, &initramfs] {
+        if !input.is_file() {
+            return Err(format!(
+                "required boot input is missing: {}; build the kernel and initramfs first",
+                input.display()
+            ));
+        }
+    }
+    Ok((kernel, initramfs))
+}
+
+fn qemu_command(kernel: &Path, initramfs: &Path, serial_target: &str) -> Command {
+    let mut command = Command::new("qemu-system-x86_64");
+    command
+        .args(["-machine", "q35", "-m", "2048", "-smp", "2"])
+        .arg("-kernel")
+        .arg(kernel)
+        .arg("-initrd")
+        .arg(initramfs)
+        .args([
+            "-append",
+            "console=ttyS0,115200 rdinit=/init panic=1",
+            "-display",
+            "none",
+            "-serial",
+        ])
+        .arg(serial_target)
+        .args(["-monitor", "none", "-no-reboot"]);
+    command
 }
 
 fn run_make(source: &Path, output: &Path, target: &str) -> Result<(), String> {

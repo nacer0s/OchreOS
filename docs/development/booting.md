@@ -22,11 +22,19 @@ Expected initramfs artifact: `out/ochre-initramfs.cpio`.
 
 ## Boot
 
+Automated serial smoke test (stops QEMU after PID 1's ready marker or after 60 seconds):
+
+```text
+cargo run -p ochre-build -- qemu-smoke
+```
+
+The serial capture is written to `out/qemu-smoke-serial.log`. For interactive inspection, run:
+
 ```text
 cargo run -p ochre-build -- qemu
 ```
 
-The Rust host CLI starts `qemu-system-x86_64` with Q35, 2 GiB RAM, two virtual CPUs, direct Linux kernel boot, serial output on the terminal, and the initramfs above. It passes `console=ttyS0,115200 rdinit=/init panic=1`. Press Ctrl-C to stop the VM.
+The Rust host CLI starts `qemu-system-x86_64` with Q35, 2 GiB RAM, two virtual CPUs, direct Linux kernel boot, serial output on the terminal, and the initramfs above. It passes `console=ttyS0,115200 rdinit=/init panic=1`. Press Ctrl-C to stop the interactive VM.
 
 Expected success markers from PID 1:
 

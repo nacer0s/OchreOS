@@ -18,3 +18,5 @@ jobs:
         run: cargo test --workspace
       - name: Link no_std PID 1
         run: cargo build -p ochre-init
+      - name: Package initramfs
+        run: cargo run -p ochre-image -- initramfs --init target/debug/ochre-init --output "$RUNNER_TEMP/ochre-initramfs.cpio"
