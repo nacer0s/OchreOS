@@ -20,5 +20,7 @@ jobs:
         run: cargo test --workspace
       - name: Link no_std system processes
         run: cargo build -p ochre-init -p ochre-probe-service
+      - name: Check shutdown-test probe mode
+        run: cargo check -p ochre-probe-service --features shutdown-test
       - name: Package initramfs
         run: cargo run -p ochre-image -- initramfs --init target/debug/ochre-init --service target/debug/ochre-probe --output "$RUNNER_TEMP/ochre-initramfs.cpio"

@@ -5,6 +5,10 @@ edition.workspace = true
 build = "build.rs"
 description = "Minimal static Rust service used to test the OchreOS PID 1 supervisor"
 
+[features]
+default = []
+shutdown-test = []
+
 [[bin]]
 name = "ochre-probe"
 path = "src/main.rs"

@@ -20,8 +20,8 @@ Expected: both ELF files have no dynamic section and are static x86_64 executabl
 
 ## Runtime sequence
 
-PID 1 forks. In the child, it calls `execve` with a NUL-terminated absolute path, an argv vector containing argv[0], and an empty environment vector. The child inherits PID 1's stdout so service logs reach the kernel console. If `execve` fails, the child emits a diagnostic and exits with status 127. PID 1 waits for that child, reaps it, delays 250 ms, and retries.
+PID 1 first blocks SIGINT, SIGTERM, and SIGCHLD, installs minimal handlers so Linux permits those signals to PID 1, and creates a `signalfd`. It then forks. In the child, it unblocks the lifecycle signals and calls `execve` with a NUL-terminated absolute path, an argv vector containing argv[0], and an empty environment vector. The child inherits PID 1's stdout so service logs reach the kernel console. If `execve` fails, the child emits a diagnostic and exits with status 127. PID 1 polls `signalfd`, reaps the child on SIGCHLD, delays 250 ms, and retries. On SIGTERM/SIGINT it terminates and reaps the managed child, then requests kernel poweroff.
 
 ## Limitations
 
-The service list is compiled into PID 1; there is no manifest, dependency ordering, credentials/sandbox policy, signal masking, readiness handshake, restart limit, or graceful shutdown yet. The probe intentionally remains in `pause`. Do not treat this as a production service supervisor.
+The service list is compiled into PID 1; there is no manifest, dependency ordering, credentials/sandbox policy, readiness handshake, or restart limit. The signal-fd setup and shutdown path are implemented and have been manually exercised in QEMU with a test-only probe; automated QEMU signal-injection coverage remains future work. The probe intentionally remains in `pause`. Do not treat this as a production service supervisor.

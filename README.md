@@ -14,7 +14,7 @@ This is the initial boot-foundation milestone. The repository currently contains
 - A pinned Linux 7.3.8 source checkout at `kernel/`.
 - Design, host setup, and staged implementation documentation under `docs/`.
 
-A minimal serial-console QEMU boot now reaches a Rust PID 1 that mounts procfs, sysfs, and devtmpfs, then forks, execs, and reaps a separate static Rust probe service. This is a boot-validation baseline, not a usable operating system: configurable service management, interactive shell, desktop, and disk image are not implemented yet. See [the verified boot guide](docs/development/booting.md).
+A minimal serial-console QEMU boot now reaches Rust PID 1, mounts procfs, sysfs, and devtmpfs, initializes signal-fd-based lifecycle handling, then forks, execs, and supervises a separate static Rust probe service. SIGTERM/SIGINT trigger child shutdown followed by a kernel poweroff request; a test-only probe has verified this flow end-to-end in QEMU, though that shutdown scenario is not yet automated in CI. This is a boot-validation baseline, not a usable operating system: configurable service management, interactive shell, desktop, and disk image are not implemented yet. See [the verified boot guide](docs/development/booting.md).
 
 ## Quick start
 

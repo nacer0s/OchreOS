@@ -10,10 +10,16 @@ compile_error!("ochre-linux-abi currently supports x86_64 Linux only");
 
 /// Linux x86_64 syscall number for `read`.
 pub const SYS_READ: usize = 0;
+/// Linux x86_64 syscall number for `poll`.
+pub const SYS_POLL: usize = 7;
 /// Linux x86_64 syscall number for `fork`.
 pub const SYS_FORK: usize = 57;
 /// Linux x86_64 syscall number for `execve`.
 pub const SYS_EXECVE: usize = 59;
+/// Linux x86_64 syscall number for `kill`.
+pub const SYS_KILL: usize = 62;
+/// Linux x86_64 syscall number for `getppid`.
+pub const SYS_GETPPID: usize = 110;
 /// Linux x86_64 syscall number for `wait4`.
 pub const SYS_WAIT4: usize = 61;
 /// Linux x86_64 syscall number for `nanosleep`.
@@ -22,6 +28,10 @@ pub const SYS_NANOSLEEP: usize = 35;
 pub const SYS_WRITE: usize = 1;
 /// Linux x86_64 syscall number for `close`.
 pub const SYS_CLOSE: usize = 3;
+/// Linux x86_64 syscall number for `rt_sigaction`.
+pub const SYS_RT_SIGACTION: usize = 13;
+/// Linux x86_64 syscall number for `rt_sigprocmask`.
+pub const SYS_RT_SIGPROCMASK: usize = 14;
 /// Linux x86_64 syscall number for `mmap`.
 pub const SYS_MMAP: usize = 9;
 /// Linux x86_64 syscall number for `munmap`.
@@ -30,8 +40,12 @@ pub const SYS_MUNMAP: usize = 11;
 pub const SYS_IOCTL: usize = 16;
 /// Linux x86_64 syscall number for `pause`.
 pub const SYS_PAUSE: usize = 34;
+/// Linux x86_64 syscall number for `reboot`.
+pub const SYS_REBOOT: usize = 169;
 /// Linux x86_64 syscall number for `mount`.
 pub const SYS_MOUNT: usize = 165;
+/// Linux x86_64 syscall number for `signalfd4`.
+pub const SYS_SIGNALFD4: usize = 289;
 /// Linux x86_64 syscall number for `exit_group`.
 pub const SYS_EXIT_GROUP: usize = 231;
 

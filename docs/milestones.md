@@ -26,7 +26,7 @@ The initial Linux 7.3.8 `bzImage` compiled with GCC 16.2.1 using `ochre-build ke
 
 ## 2. Rust initramfs and first boot — initial single-process boot verified
 
-The deterministic `newc` archive booted under QEMU and reached the no-libc Rust PID 1; procfs, sysfs, and devtmpfs mounts succeeded in the observed VM. PID 1 forks, execs, and reaps a separate static Rust probe service. Configurable service definitions, robust supervision policy, controlled shutdown, and repeated automated regression runs remain future work.
+The deterministic `newc` archive booted under QEMU and reached the no-libc Rust PID 1; procfs, sysfs, devtmpfs mounts, and signal-fd setup succeeded in the observed VM. PID 1 forks, execs, and reaps a separate static Rust probe service. Normal QEMU smoke tests verify signal-fd initialization; a test-only service has manually verified SIGTERM delivery, child reaping, and kernel poweroff end-to-end. Configurable service definitions, automated shutdown regression coverage, and robust supervision policy remain future work.
 
 1. Specify initramfs directory layout, ownership/mode metadata, deterministic file ordering, and archive format.
 2. Implement a Rust packager; test paths, permissions, symlinks, malformed inputs, and repeatable output.
@@ -34,7 +34,7 @@ The deterministic `newc` archive booted under QEMU and reached the no-libc Rust 
 4. Boot with QEMU direct-kernel mode and the generated initramfs; then document UEFI boot when OVMF is available.
 5. Capture expected serial log and recovery steps for kernel panic, missing init, and malformed archive.
 
-**Acceptance:** QEMU reaches Rust PID 1, reports early mount status over serial, and remains alive as PID 1. Controlled shutdown is added with service lifecycle work.
+**Acceptance:** QEMU reaches Rust PID 1, reports early mount and signal setup status over serial, and remains alive as PID 1. A manual test-only service verifies end-to-end signal-driven shutdown; automated regression coverage remains in the service-lifecycle milestone.
 
 ## 3. Base system and service lifecycle
 

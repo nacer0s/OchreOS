@@ -281,6 +281,13 @@ fn qemu_smoke(root: &Path) -> ExitCode {
         }
     };
     let serial_log = root.join("out/qemu-smoke-serial.log");
+    if let Err(error) = std::fs::File::create(&serial_log) {
+        eprintln!(
+            "error: cannot truncate serial log {}: {error}",
+            serial_log.display()
+        );
+        return ExitCode::FAILURE;
+    }
     let serial_target = format!("file:{}", serial_log.display());
     let mut child = match qemu_command(&kernel, &initramfs, &serial_target)
         .stdout(Stdio::null())
@@ -352,6 +359,9 @@ fn validate_boot_log(serial: &str, expected_version: &str) -> Result<(), String>
     }
     if !serial.contains("OchreOS: early mounts complete") {
         return Err("Rust PID 1 mount-complete marker is missing".to_owned());
+    }
+    if !serial.contains("OchreOS: lifecycle signal handling ready") {
+        return Err("PID 1 did not initialize lifecycle signal handling".to_owned());
     }
     if !serial.contains("OchreOS: PID 1 supervising probe service") {
         return Err("PID 1 did not enter its service supervision loop".to_owned());
@@ -556,7 +566,7 @@ mod tests {
 
     #[test]
     fn accepts_complete_boot_log_without_mount_failures() {
-        let log = "Linux version 7.3.8\nRun /init as init process\nOchreOS: Rust PID 1 starting\nOchreOS: early mounts complete\nOchreOS: PID 1 supervising probe service\nOchreOS: probe service online\n";
+        let log = "Linux version 7.3.8\nRun /init as init process\nOchreOS: Rust PID 1 starting\nOchreOS: early mounts complete\nOchreOS: lifecycle signal handling ready\nOchreOS: PID 1 supervising probe service\nOchreOS: probe service online\n";
         assert_eq!(validate_boot_log(log, "7.3.8"), Ok(()));
     }
 
@@ -565,5 +575,7 @@ mod tests {
         let mount_failure = "Linux version 7.3.8\nRun /init as init process\nOchreOS: Rust PID 1 starting\ninit: mount /proc failed\nOchreOS: early mounts complete\nOchreOS: PID 1 supervising probe service\nOchreOS: probe service online\n";
         assert!(validate_boot_log(mount_failure, "7.3.8").is_err());
         assert!(validate_boot_log("OchreOS: probe service online\n", "7.3.8").is_err());
+        let without_signal_setup = "Linux version 7.3.8\nRun /init as init process\nOchreOS: Rust PID 1 starting\nOchreOS: early mounts complete\nOchreOS: PID 1 supervising probe service\nOchreOS: probe service online\n";
+        assert!(validate_boot_log(without_signal_setup, "7.3.8").is_err());
     }
 }

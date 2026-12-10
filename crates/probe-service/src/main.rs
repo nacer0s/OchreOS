@@ -3,8 +3,14 @@
 
 use core::panic::PanicInfo;
 use ochre_linux_abi::{SYS_EXIT_GROUP, SYS_PAUSE, SYS_WRITE, syscall6};
+#[cfg(feature = "shutdown-test")]
+use ochre_linux_abi::{SYS_GETPPID, SYS_KILL, errno};
 
 const ONLINE_MESSAGE: &[u8] = b"OchreOS: probe service online\n";
+#[cfg(feature = "shutdown-test")]
+const SHUTDOWN_REQUEST_MESSAGE: &[u8] = b"OchreOS: requesting PID 1 shutdown for test\n";
+#[cfg(feature = "shutdown-test")]
+const SHUTDOWN_REQUEST_FAILURE_MESSAGE: &[u8] = b"OchreOS: test shutdown signal failed\n";
 const PANIC_MESSAGE: &[u8] = b"OchreOS: probe service panic\n";
 
 core::arch::global_asm!(
@@ -21,12 +27,33 @@ core::arch::global_asm!(
 #[unsafe(no_mangle)]
 pub extern "C" fn ochre_probe_main() -> ! {
     write_console(ONLINE_MESSAGE);
+    #[cfg(feature = "shutdown-test")]
+    request_parent_shutdown();
     loop {
         // SAFETY: pause has no pointer arguments. This prototype service has no
         // work to do; it remains alive for the PID 1 wait/reap test.
         unsafe {
             syscall6(SYS_PAUSE, 0, 0, 0, 0, 0, 0);
         }
+    }
+}
+
+#[cfg(feature = "shutdown-test")]
+fn request_parent_shutdown() {
+    const SIGTERM: u64 = 15;
+
+    // SAFETY: getppid has no arguments and returns the PID 1 parent.
+    let parent = unsafe { syscall6(SYS_GETPPID, 0, 0, 0, 0, 0, 0) };
+    if errno(parent).is_some() {
+        write_console(SHUTDOWN_REQUEST_FAILURE_MESSAGE);
+        return;
+    }
+
+    write_console(SHUTDOWN_REQUEST_MESSAGE);
+    // SAFETY: signal PID 1 with SIGTERM to exercise its signalfd shutdown path.
+    let result = unsafe { syscall6(SYS_KILL, parent as u64, SIGTERM, 0, 0, 0, 0) };
+    if errno(result).is_some() {
+        write_console(SHUTDOWN_REQUEST_FAILURE_MESSAGE);
     }
 }
 
