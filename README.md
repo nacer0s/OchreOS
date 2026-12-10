@@ -13,7 +13,7 @@ This is the initial boot-foundation milestone. The repository currently contains
 - A pinned Linux 7.3.8 source checkout at `kernel/`.
 - Design, host setup, and staged implementation documentation under `docs/`.
 
-No bootable OchreOS image exists yet. The initial system target is a serial-console boot in QEMU; the Forma desktop and disk image follow after the initramfs/PID 1 foundation.
+A minimal serial-console QEMU boot now reaches a Rust PID 1 that mounts procfs, sysfs, and devtmpfs, then idles. This is a boot-validation baseline, not a usable operating system: there is no service supervisor, interactive shell, desktop, or disk image yet. See [the verified boot guide](docs/development/booting.md).
 
 ## Quick start
 

@@ -12,7 +12,9 @@ This is the execution plan for OchreOS and Forma. A milestone is complete only w
 
 **Acceptance:** a fresh recursive clone can run workspace checks; no tracked build output; kernel source remains pinned and unchanged.
 
-## 1. Build host and kernel pipeline
+## 1. Build host and kernel pipeline — first build verified
+
+The initial Linux 7.3.8 `bzImage` compiled with GCC 16.2.1 using `ochre-build kernel-build` into `out/kernel/`. See [the recorded QEMU boot baseline](development/booting.md). Reproducible metadata capture and clean-room rebuild comparison remain future work.
 
 1. Define required kernel options for x86_64, EFI/direct boot, initramfs, serial console, devtmpfs/procfs/sysfs, storage, virtio, DRM, and input.
 2. Store the OchreOS kernel config as a reviewed project artifact; document why each non-obvious option is enabled.
@@ -22,7 +24,9 @@ This is the execution plan for OchreOS and Forma. A milestone is complete only w
 
 **Acceptance:** a clean checkout can produce the expected kernel artifact from documented commands; rebuilding leaves `kernel/` unchanged.
 
-## 2. Rust initramfs and first boot
+## 2. Rust initramfs and first boot — initial single-process boot verified
+
+The deterministic `newc` archive booted under QEMU and reached the no-libc Rust PID 1; procfs, sysfs, and devtmpfs mounts succeeded in the observed VM. PID 1 service supervision, child reaping, controlled shutdown, and repeated automated regression runs remain future work.
 
 1. Specify initramfs directory layout, ownership/mode metadata, deterministic file ordering, and archive format.
 2. Implement a Rust packager; test paths, permissions, symlinks, malformed inputs, and repeatable output.

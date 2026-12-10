@@ -1,8 +1,10 @@
 # First direct-kernel QEMU boot
 
-## Status
+## Status and verified baseline
 
-The Rust kernel-config generator and initramfs packager have been run and checked. The missing `bc` host package is now installed, and `ochre-build doctor` passes. The kernel compile and QEMU boot steps below are implemented in `ochre-build` but are not yet verified end-to-end.
+The first direct-kernel QEMU boot passed on 2026-12-10. The Linux 7.3.8 kernel was built with GCC 16.2.1 using the checked-in config fragment, and the static Rust PID 1 was loaded from the Rust-generated initramfs. The kernel source submodule remained clean.
+
+Observed inputs/artifacts: kernel submodule commit `5c986616994475d0e5f56f22dfddd2fadcd2c07b`; generated `.config` SHA-256 `8786bc44b107c3ba97b3fb85a278262361a612aaa406246762a9b4b3dde38535`; `out/kernel/arch/x86/boot/bzImage` (16,065,536 bytes; SHA-256 `0f25af095b9b92fef1709f8d99eee92696cf4b62877570689cfe3decbd483ac3`); and `out/ochre-initramfs.cpio` (20,552 bytes; SHA-256 `e463be9fa574284fda3d0a9cf06841ef4ef55bd9ff57cd0c0b734714c5255ae6`). These are host-local generated outputs, not checked into Git. Kernel builds embed local build metadata, so this observation is not a claim of bit-for-bit reproducibility.
 
 ## Build inputs
 
@@ -36,14 +38,15 @@ cargo run -p ochre-build -- qemu
 
 The Rust host CLI starts `qemu-system-x86_64` with Q35, 2 GiB RAM, two virtual CPUs, direct Linux kernel boot, serial output on the terminal, and the initramfs above. It passes `console=ttyS0,115200 rdinit=/init panic=1`. Press Ctrl-C to stop the interactive VM.
 
-Expected success markers from PID 1:
+Verified success markers from PID 1:
 
 ```text
+[    2.172323] Run /init as init process
 OchreOS: Rust PID 1 starting
 OchreOS: early mounts attempted; PID 1 idling
 ```
 
-Mount failures are printed individually. If only one mount fails, inspect the kernel config and ensure its mountpoint exists in the archive. If there is no PID 1 output, inspect the preceding kernel log for `No working init found`, initramfs parsing errors, or serial-console configuration errors. The test boot has no desktop, network service, shell, or service supervisor yet.
+No `init: mount ... failed` messages appeared in the captured QEMU log, so procfs, sysfs, and devtmpfs mount syscalls succeeded in this VM. Mount failures are printed individually on other configurations. If only one mount fails, inspect the kernel config and ensure its mountpoint exists in the archive. If there is no PID 1 output, inspect the preceding kernel log for `No working init found`, initramfs parsing errors, or serial-console configuration errors. The test boot has no desktop, network service, shell, or service supervisor yet.
 
 ## EFI/UEFI follow-up
 
