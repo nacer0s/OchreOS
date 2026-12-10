@@ -1,0 +1,31 @@
+# OchreOS
+
+OchreOS is an x86_64 Linux distribution and Rust-first operating system project, paired with the Forma desktop environment. The repository is organized as a Cargo workspace; the upstream Linux kernel source is pinned as a Git submodule and is built with its own Kbuild system.
+
+## Project status
+
+This is the initial workspace/bootstrap milestone. The repository currently contains:
+
+- `ochre-linux-abi`: a `no_std` crate for direct Linux x86_64 syscall entry.
+- `ochre-build`: a Rust host-side build and environment inspection CLI.
+- A pinned Linux 7.3.8 source checkout at `kernel/`.
+- Design, host setup, and staged implementation documentation under `docs/`.
+
+No bootable OchreOS image exists yet. The initial system target is a serial-console boot in QEMU; the Forma desktop and disk image follow after the initramfs/PID 1 foundation.
+
+## Quick start
+
+From the repository root:
+
+```text
+cargo run -p ochre-build -- doctor
+cargo run -p ochre-build -- kernel-version
+cargo fmt --all -- --check
+cargo test --workspace
+```
+
+See [docs/README.md](docs/README.md) for the documentation index, [host setup](docs/development/host-setup.md), and the detailed [milestone plan](docs/milestones.md).
+
+## Rust-only userland boundary
+
+OchreOS first-party userland components are implemented in Rust. The Linux kernel is the kernel, not a userland component; its upstream source remains C and is built using Kbuild. Build-time host tools are not runtime dependencies of the installed OS. The first graphics milestone uses Rust software rendering. Intel UHD accelerated graphics remains gated on a solution consistent with the Rust-only userspace requirement; see [the architecture notes](docs/architecture/workspace.md#graphics-boundary).
