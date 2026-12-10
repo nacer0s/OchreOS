@@ -2,6 +2,8 @@
 resolver = "3"
 members = [
     "crates/linux-abi",
+    "crates/init",
+    "crates/image",
     "tools/ochre-build",
 ]
 
@@ -10,6 +12,9 @@ edition = "2024"
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
+
+[profile.dev]
+panic = "abort"
 
 [profile.release]
 panic = "abort"

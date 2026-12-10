@@ -30,7 +30,7 @@ This is the execution plan for OchreOS and Forma. A milestone is complete only w
 4. Boot with QEMU direct-kernel mode and the generated initramfs; then document UEFI boot when OVMF is available.
 5. Capture expected serial log and recovery steps for kernel panic, missing init, and malformed archive.
 
-**Acceptance:** QEMU reaches the Rust PID 1, reports successful early boot, and exits or reboots through a controlled path.
+**Acceptance:** QEMU reaches Rust PID 1, reports early mount status over serial, and remains alive as PID 1. Controlled shutdown is added with service lifecycle work.
 
 ## 3. Base system and service lifecycle
 

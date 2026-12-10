@@ -16,6 +16,10 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+        Some("kernel-config") => kernel_config(Path::new(".")),
+        Some("kernel-build") => kernel_build(Path::new(".")),
+        Some("qemu") => qemu_boot(Path::new(".")),
+
         Some("help") | Some("--help") | Some("-h") | None => {
             print_help();
             ExitCode::SUCCESS
@@ -36,6 +40,9 @@ fn print_help() {
          COMMANDS:\n\
          doctor           Check host tools and kernel checkout\n\
          kernel-version   Read the pinned kernel version from kernel/Makefile\n\
+         kernel-config    Generate the out-of-tree x86_64 kernel config\n\
+         kernel-build     Configure and compile the kernel bzImage\n\
+         qemu             Boot the kernel and initramfs on QEMU serial\n\
          help             Show this help"
     );
 }
@@ -51,15 +58,30 @@ fn doctor() -> ExitCode {
         ("git", true),
         ("make", true),
         ("gcc", true),
+        ("flex", true),
+        ("bison", true),
+        ("bc", true),
+        ("openssl", true),
+        ("perl", true),
+        ("python3", true),
         ("qemu-system-x86_64", true),
         ("ld.lld", false),
+        ("pahole", false),
         ("gh", false),
     ] {
         let result = Command::new(program).arg("--version").output();
         match result {
             Ok(output) if output.status.success() => {
-                let version = String::from_utf8_lossy(&output.stdout);
-                let version = version.lines().next().unwrap_or("version available");
+                let version = if output.stdout.is_empty() {
+                    &output.stderr
+                } else {
+                    &output.stdout
+                };
+                let version = String::from_utf8_lossy(version);
+                let version = version
+                    .lines()
+                    .find(|line| !line.trim().is_empty())
+                    .unwrap_or("version available");
                 println!("[ok]      {program}: {version}");
             }
             _ if required => {
@@ -84,6 +106,265 @@ fn doctor() -> ExitCode {
     } else {
         println!("\nHost check passed.");
         ExitCode::SUCCESS
+    }
+}
+
+fn kernel_config(root: &Path) -> ExitCode {
+    let root = match root.canonicalize() {
+        Ok(root) => root,
+        Err(error) => {
+            eprintln!("error: cannot resolve repository root: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let source = root.join("kernel");
+    let output = root.join("out/kernel");
+    let fragment = root.join("configs/x86_64.fragment");
+
+    if let Err(error) = kernel_version(&root) {
+        eprintln!("error: {error}");
+        return ExitCode::FAILURE;
+    }
+    if !fragment.is_file() {
+        eprintln!(
+            "error: kernel config fragment is missing: {}",
+            fragment.display()
+        );
+        return ExitCode::FAILURE;
+    }
+    if let Err(error) = std::fs::create_dir_all(&output) {
+        eprintln!("error: cannot create {}: {error}", output.display());
+        return ExitCode::FAILURE;
+    }
+
+    println!("Generating x86_64_defconfig in {}", output.display());
+    if let Err(error) = run_make(&source, &output, "x86_64_defconfig") {
+        eprintln!("error: {error}");
+        return ExitCode::FAILURE;
+    }
+
+    let config_file = output.join(".config");
+    let config_text = match std::fs::read_to_string(&config_file) {
+        Ok(contents) => contents,
+        Err(error) => {
+            eprintln!("error: cannot read {}: {error}", config_file.display());
+            return ExitCode::FAILURE;
+        }
+    };
+    let fragment_text = match std::fs::read_to_string(&fragment) {
+        Ok(contents) => contents,
+        Err(error) => {
+            eprintln!("error: cannot read {}: {error}", fragment.display());
+            return ExitCode::FAILURE;
+        }
+    };
+    let settings = match parse_config_fragment(&fragment_text) {
+        Ok(settings) => settings,
+        Err(error) => {
+            eprintln!("error: invalid config fragment: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let config_text = apply_config_settings(&config_text, &settings);
+    if let Err(error) = std::fs::write(&config_file, config_text) {
+        eprintln!("error: cannot write {}: {error}", config_file.display());
+        return ExitCode::FAILURE;
+    }
+
+    println!("Resolving Kconfig dependencies");
+    if let Err(error) = run_make(&source, &output, "olddefconfig") {
+        eprintln!("error: {error}");
+        return ExitCode::FAILURE;
+    }
+
+    let final_config = match std::fs::read_to_string(&config_file) {
+        Ok(contents) => contents,
+        Err(error) => {
+            eprintln!("error: cannot read {}: {error}", config_file.display());
+            return ExitCode::FAILURE;
+        }
+    };
+    let missing: Vec<_> = settings
+        .iter()
+        .filter(|(key, value)| !config_contains(&final_config, key, value))
+        .map(|(key, value)| format!("{key}={value}"))
+        .collect();
+    if !missing.is_empty() {
+        eprintln!(
+            "error: Kconfig could not enable requested options: {}",
+            missing.join(", ")
+        );
+        return ExitCode::FAILURE;
+    }
+
+    println!("Kernel config ready: {}", config_file.display());
+    ExitCode::SUCCESS
+}
+
+fn kernel_build(root: &Path) -> ExitCode {
+    let config_status = kernel_config(root);
+    if config_status != ExitCode::SUCCESS {
+        return config_status;
+    }
+
+    let root = match root.canonicalize() {
+        Ok(root) => root,
+        Err(error) => {
+            eprintln!("error: cannot resolve repository root: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let source = root.join("kernel");
+    let output = root.join("out/kernel");
+    println!("Building kernel bzImage with 2 parallel jobs");
+    if let Err(error) = run_make_with_jobs(&source, &output, "bzImage", 2) {
+        eprintln!("error: {error}");
+        return ExitCode::FAILURE;
+    }
+
+    let image = output.join("arch/x86/boot/bzImage");
+    if !image.is_file() {
+        eprintln!("error: kernel build completed without {}", image.display());
+        return ExitCode::FAILURE;
+    }
+    println!("Kernel image ready: {}", image.display());
+    ExitCode::SUCCESS
+}
+
+fn qemu_boot(root: &Path) -> ExitCode {
+    let root = match root.canonicalize() {
+        Ok(root) => root,
+        Err(error) => {
+            eprintln!("error: cannot resolve repository root: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let kernel = root.join("out/kernel/arch/x86/boot/bzImage");
+    let initramfs = root.join("out/ochre-initramfs.cpio");
+    for input in [&kernel, &initramfs] {
+        if !input.is_file() {
+            eprintln!("error: required boot input is missing: {}", input.display());
+            eprintln!("build the kernel and initramfs first; see docs/development/initramfs.md");
+            return ExitCode::FAILURE;
+        }
+    }
+
+    println!("Starting QEMU; press Ctrl-C to stop the VM");
+    let status = Command::new("qemu-system-x86_64")
+        .args(["-machine", "q35", "-m", "2048", "-smp", "2"])
+        .arg("-kernel")
+        .arg(&kernel)
+        .arg("-initrd")
+        .arg(&initramfs)
+        .args([
+            "-append",
+            "console=ttyS0,115200 rdinit=/init panic=1",
+            "-display",
+            "none",
+            "-serial",
+            "stdio",
+            "-monitor",
+            "none",
+            "-no-reboot",
+        ])
+        .status();
+    match status {
+        Ok(status) if status.success() => ExitCode::SUCCESS,
+        Ok(status) => {
+            eprintln!("QEMU exited with {status}");
+            ExitCode::FAILURE
+        }
+        Err(error) => {
+            eprintln!("error: could not start QEMU: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run_make(source: &Path, output: &Path, target: &str) -> Result<(), String> {
+    run_make_with_jobs(source, output, target, 0)
+}
+
+fn run_make_with_jobs(
+    source: &Path,
+    output: &Path,
+    target: &str,
+    jobs: usize,
+) -> Result<(), String> {
+    let mut command = Command::new("make");
+    command
+        .arg("-C")
+        .arg(source)
+        .arg(format!("O={}", output.display()));
+    if jobs > 0 {
+        command.arg(format!("-j{jobs}"));
+    }
+    let status = command
+        .arg(target)
+        .status()
+        .map_err(|error| format!("could not start make for `{target}`: {error}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("make target `{target}` exited with {status}"))
+    }
+}
+
+fn parse_config_fragment(contents: &str) -> Result<Vec<(String, String)>, String> {
+    let mut settings = Vec::new();
+    for (line_number, line) in contents.lines().enumerate() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let (key, value) = line
+            .split_once('=')
+            .ok_or_else(|| format!("line {} has no `=`", line_number + 1))?;
+        if !key.starts_with("CONFIG_") || key.len() == "CONFIG_".len() {
+            return Err(format!("line {} has invalid key `{key}`", line_number + 1));
+        }
+        if !matches!(value, "y" | "m" | "n") {
+            return Err(format!(
+                "line {} has unsupported value `{value}`",
+                line_number + 1
+            ));
+        }
+        settings.push((key.to_owned(), value.to_owned()));
+    }
+    Ok(settings)
+}
+
+fn apply_config_settings(config: &str, settings: &[(String, String)]) -> String {
+    let mut lines: Vec<String> = config.lines().map(str::to_owned).collect();
+    for (key, value) in settings {
+        let set_prefix = format!("{key}=");
+        let unset_line = format!("# {key} is not set");
+        let configured_line = if value == "n" {
+            unset_line.clone()
+        } else {
+            format!("{key}={value}")
+        };
+        if let Some(line) = lines
+            .iter_mut()
+            .find(|line| line.starts_with(&set_prefix) || **line == unset_line)
+        {
+            *line = configured_line;
+        } else {
+            lines.push(configured_line);
+        }
+    }
+    let mut result = lines.join("\n");
+    result.push('\n');
+    result
+}
+
+fn config_contains(config: &str, key: &str, value: &str) -> bool {
+    if value == "n" {
+        config
+            .lines()
+            .any(|line| line == format!("# {key} is not set"))
+    } else {
+        config.lines().any(|line| line == format!("{key}={value}"))
     }
 }
 
@@ -112,7 +393,9 @@ fn parse_make_variable(contents: &str, name: &str) -> Result<u32, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_make_variable;
+    use super::{
+        apply_config_settings, config_contains, parse_config_fragment, parse_make_variable,
+    };
 
     #[test]
     fn parses_kernel_make_variable() {
@@ -123,5 +406,26 @@ mod tests {
     fn rejects_missing_or_invalid_kernel_make_variable() {
         assert!(parse_make_variable("PATCHLEVEL = 3\n", "VERSION").is_err());
         assert!(parse_make_variable("VERSION = seven\n", "VERSION").is_err());
+    }
+
+    #[test]
+    fn applies_requested_kernel_options_without_losing_defaults() {
+        let settings =
+            parse_config_fragment("# test fragment\nCONFIG_EXAMPLE=y\nCONFIG_DISABLED=n\n")
+                .expect("valid fragment");
+        let result = apply_config_settings(
+            "CONFIG_EXAMPLE=m\n# CONFIG_DISABLED is not set\nCONFIG_KEEP=y\n",
+            &settings,
+        );
+        assert!(config_contains(&result, "CONFIG_EXAMPLE", "y"));
+        assert!(config_contains(&result, "CONFIG_DISABLED", "n"));
+        assert!(result.contains("CONFIG_KEEP=y"));
+    }
+
+    #[test]
+    fn rejects_invalid_kernel_config_fragments() {
+        assert!(parse_config_fragment("CONFIG_NO_VALUE\n").is_err());
+        assert!(parse_config_fragment("NOT_A_CONFIG=y\n").is_err());
+        assert!(parse_config_fragment("CONFIG_EXAMPLE=maybe\n").is_err());
     }
 }

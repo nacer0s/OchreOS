@@ -7,5 +7,16 @@ name = "ochre-build"
 version = "0.1.0"
 
 [[package]]
+name = "ochre-image"
+version = "0.1.0"
+
+[[package]]
+name = "ochre-init"
+version = "0.1.0"
+dependencies = [
+ "ochre-linux-abi",
+]
+
+[[package]]
 name = "ochre-linux-abi"
 version = "0.1.0"

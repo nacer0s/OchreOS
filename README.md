@@ -4,10 +4,12 @@ OchreOS is an x86_64 Linux distribution and Rust-first operating system project,
 
 ## Project status
 
-This is the initial workspace/bootstrap milestone. The repository currently contains:
+This is the initial boot-foundation milestone. The repository currently contains:
 
 - `ochre-linux-abi`: a `no_std` crate for direct Linux x86_64 syscall entry.
 - `ochre-build`: a Rust host-side build and environment inspection CLI.
+- `ochre-init`: a minimal `no_std` PID 1 prototype with no C runtime dependency.
+- `ochre-image`: a Rust `newc` initramfs packager.
 - A pinned Linux 7.3.8 source checkout at `kernel/`.
 - Design, host setup, and staged implementation documentation under `docs/`.
 
@@ -20,6 +22,7 @@ From the repository root:
 ```text
 cargo run -p ochre-build -- doctor
 cargo run -p ochre-build -- kernel-version
+cargo run -p ochre-build -- kernel-config
 cargo fmt --all -- --check
 cargo test --workspace
 ```

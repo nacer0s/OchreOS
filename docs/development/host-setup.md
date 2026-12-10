@@ -4,12 +4,12 @@ This guide describes the development host, not packages installed into OchreOS. 
 
 ## Host observed during bootstrap
 
-The initial workspace was inspected on Arch Linux x86_64 with Rust 1.100.1, Cargo 1.100.1, GCC 16.2.1, GNU Make 4.4.1, and LLD 23.1.5. GitHub CLI authentication was available. QEMU 11.1.4 is installed. `rustup` is not installed. These observations can change; run the checks below instead of relying on this snapshot.
+The workspace is being developed on Arch Linux x86_64 with Rust 1.100.1, Cargo 1.100.1, GCC 16.2.1, GNU Make 4.4.1, LLD 23.1.5, QEMU 11.1.4, and `bc` 1.08.2. A compatible OVMF image is available under `/usr/share/edk2/x64/`. GitHub CLI authentication was available. `rustup` is not installed. These observations can change; run the checks below instead of relying on this snapshot.
 
 ## Required tools by task
 
 - Workspace development: `rustc`, `cargo`, `rustfmt`, and Git.
-- Kernel build: GNU Make, GCC (or another explicitly tested kernel compiler), and the kernel's documented host dependencies.
+- Kernel build: GNU Make, GCC (or another explicitly tested kernel compiler), `flex`, `bison`, `bc`, OpenSSL, Perl, Python 3, and the kernel's documented host dependencies. `pahole` is optional unless enabled kernel features require it.
 - Boot testing: `qemu-system-x86_64`; UEFI tests additionally need a compatible OVMF firmware image.
 - GitHub publishing: `gh` authenticated to the intended account. This is not required for local builds.
 
