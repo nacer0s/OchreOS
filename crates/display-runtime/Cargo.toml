@@ -12,6 +12,9 @@ test = false
 bench = false
 
 [dependencies]
+libm = "0.2"
+ochre-forma = { path = "../forma" }
+ochre-forma-shell = { path = "../forma-shell" }
 ochre-linux-abi = { path = "../linux-abi" }
 
 [lints]

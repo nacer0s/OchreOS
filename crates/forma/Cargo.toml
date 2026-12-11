@@ -1,0 +1,11 @@
+[package]
+name = "ochre-forma"
+version = "0.1.0"
+edition.workspace = true
+description = "Forma Material 3 Expressive color, shape, typography, and motion foundations"
+
+[dependencies]
+libm = "0.2"
+
+[lints]
+workspace = true

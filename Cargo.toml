@@ -7,6 +7,8 @@ members = [
     "crates/coreutils",
     "crates/display",
     "crates/display-runtime",
+    "crates/forma",
+    "crates/forma-shell",
     "crates/image",
     "tools/ochre-build",
 ]

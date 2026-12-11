@@ -13,6 +13,7 @@ This documentation is developed alongside the implementation. Each phase should 
 - [Rust initramfs packaging](development/initramfs.md)
 - [First QEMU boot](development/booting.md)
 - [Display and input foundation](development/display-input.md)
+- [Forma shell and compositor prototype](development/forma-shell.md)
 - [End-to-end milestone plan](milestones.md)
 
 ## Documentation policy

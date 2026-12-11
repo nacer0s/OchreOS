@@ -54,3 +54,58 @@ No `init: mount ... failed` messages appeared in the captured QEMU log, so procf
 ## EFI/UEFI follow-up
 
 This command uses QEMU's direct Linux boot path, not OVMF. The host currently has OVMF images under `/usr/share/edk2/x64/`; an EFI boot guide and command will be added after direct boot is stable. Bare-metal boot and disk-image packaging are later milestones.
+
+## ISO and USB image boot (verified 2026-12-11)
+
+The Rust image packager now produces two bootable artifacts that boot to the Forma shell in QEMU.
+
+### Hybrid ISO (BIOS + UEFI)
+
+Create and test:
+
+```text
+cargo run -p ochre-image -- iso --kernel out/kernel/arch/x86/boot/bzImage --initramfs out/ochre-initramfs.cpio --output out/ochreos.iso
+cargo run -p ochre-build -- qemu-iso-smoke
+cargo run -p ochre-build -- qemu-uefi-smoke
+```
+
+The ISO uses `grub-mkrescue` and contains both El Torito BIOS (`/boot/grub/i386-pc/eltorito.img`) and UEFI (`/efi.img`) boot images. Size: ~51 MB.
+
+Write to USB:
+
+```text
+sudo dd if=out/ochreos.iso of=/dev/sdX bs=4M conv=fsync status=progress && sync
+```
+
+### UEFI USB image (GPT + FAT32 ESP)
+
+Create and test:
+
+```text
+cargo run -p ochre-image -- usb --kernel out/kernel/arch/x86/boot/bzImage --initramfs out/ochre-initramfs.cpio --output out/ochreos-usb.img
+cp /usr/share/edk2/x64/OVMF_VARS.4m.fd out/OVMF_VARS.fd
+qemu-system-x86_64 -machine q35 -m 2040 -smp 4 \
+  -drive if=pflash,format=raw,readonly=on,file=/usr/share/edk2/x64/OVMF_CODE.4m.fd \
+  -drive if=pflash,format=raw,file=out/OVMF_VARS.fd \
+  -drive file=out/ochreos-usb.img,format=raw,if=none,id=usbdisk \
+  -device qemu-xhci,id=xhci -device usb-storage,drive=usbdisk,removable=on \
+  -device virtio-gpu-pci -vga none -boot c \
+  -serial file:out/usb-serial.log -display none -no-reboot
+```
+
+The USB image is a raw 256 MB disk with a GPT partition table, one FAT32 EFI System Partition (label `OCHREOS`), and a compressed GRUB standalone EFI binary at `EFI/BOOT/BOOTX64.EFI` that loads the kernel and initramfs from the ESP. Size: 268,435,456 bytes.
+
+Write to USB:
+
+```text
+sudo dd if=out/ochreos-usb.img of=/dev/sdX bs=4M conv=fsync status=progress && sync
+```
+
+Verified QEMU markers for both media:
+
+```
+OchreOS: DRM KMS modeset complete 1280x800 pitch=5120
+OchreOS: display discovery complete
+OchreOS: input runtime ready fds=3
+OchreOS: forma shell ready 1280x800
+```

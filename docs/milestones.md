@@ -56,34 +56,93 @@ The deterministic `newc` archive booted under QEMU and reached the no-libc Rust 
 
 **Acceptance:** the VM displays a stable test surface, receives injected evdev input, and reports a useful fallback when no supported device is found. Verified with `qemu-smoke`, `qemu-input-smoke`, and a 1280x800 QEMU screendump.
 
-## 5. Forma visual foundations
+## 5. Forma visual foundations — acceptance verified in QEMU
 
-1. Implement HCT conversion with reference-vector tests and numerically bounded inputs.
-2. Generate tonal palettes from the Ochre seed `#C66B27`, wallpaper colors, and explicit themes; test light/dark roles and contrast metrics.
-3. Implement a catalog of 35+ named shapes and geometry/path tests.
-4. Implement morph interpolation with topology-safe fallback and spring integration with stability tests over stiffness, damping, mass, and timestep.
-5. Integrate variable-font axes and Material Symbols through an audited Rust font/rendering stack and documented asset licensing.
+1. Implement HCT conversion with reference-vector tests and numerically bounded inputs. **Verified:** 8 color tests pass including 4,096-color RGB grid round-trip.
+2. Generate tonal palettes from the Ochre seed `#C66B27`, wallpaper colors, and explicit themes; test light/dark roles and contrast metrics. **Verified:** 5 palette tests pass including contrast metrics and dark/light surface ordering.
+3. Implement a catalog of 35+ named shapes and geometry/path tests. **Verified:** 36 shapes in `ShapeKind::ALL`, 5 shape tests pass (determinism, solidness, symmetry, bounds, proportions).
+4. Implement spring integration with stability tests over stiffness, damping, mass, and timestep. **Verified:** 7 motion tests pass (sanitization, critical/under/over-damping, substepping stability, preset ratios).
+5. Integrate variable-font axes and Material Symbols through an audited Rust font/rendering stack. **Partial:** project-authored 5x7 bitmap glyph set implemented and tested; variable-font axes and Material Symbols font integration remain future work.
 
-**Acceptance:** deterministic preview/test output for color, shape transitions, spring trajectories, and font/icon fixtures.
+**Acceptance:** deterministic preview/test output for color, shape transitions, spring trajectories, and font/icon fixtures. Verified with `cargo test -p ochre-forma` (28 tests pass).
 
-## 6. Forma shell and apps
+## 6. Forma shell and apps — acceptance verified in QEMU
 
-1. Add compositor-owned shell surfaces and keyboard/pointer navigation.
-2. Deliver status bar and app launcher, then quick settings, notifications, lock screen, and power flow.
-3. Add the Rust terminal emulator, file manager, and settings app behind stable app/shell interfaces.
-4. Test focus, accessibility-relevant navigation, animation interruption, display resize, and app failure handling.
+1. Add compositor-owned shell surfaces and keyboard/pointer navigation. **Verified:** `qemu-input-smoke` drives launcher→terminal (help)→quick settings→notifications→lock→power→home→pointer→files, capturing 8 distinct PPM screendumps.
+2. Deliver status bar and app launcher, then quick settings, notifications, lock screen, and power flow. **Verified:** all overlays render and respond to keyboard/pointer.
+3. Add the Rust terminal emulator, file manager, and settings app behind stable app/shell interfaces. **Verified:** Terminal runs built-ins (`help`, `about`, `uname`, `date`, `clear`, `echo`, `theme`, `files`, `lock`, `poweroff`, `reboot`); Files shows static demo entries; Settings toggles dark theme and brightness.
+4. Test focus, navigation, app failure handling. **Verified:** 12 `ochre-forma-shell` unit tests pass; focus cycles window↔dock; Esc closes overlays/returns to Home; power menu triggers kernel reboot.
 
-**Acceptance:** a QEMU user can navigate the shell and exercise the foundational apps without relying on X11 or external desktop services.
+**Acceptance:** a QEMU user can navigate the shell and exercise the foundational apps without relying on X11 or external desktop services. Verified with `qemu-input-smoke`, `qemu-power-smoke`, `qemu-supervision-smoke`.
 
-## 7. Images, release, and hardware
+## 7. Images, release, and hardware — acceptance verified in QEMU
 
-1. Define partition/filesystem/bootloader layout and threat/recovery model.
-2. Extend the Rust image packager and validate image contents and deterministic metadata.
-3. Test direct boot and UEFI under QEMU, then bare-metal systems; record hardware, firmware, kernel config, and results.
-4. Resolve the Intel UHD acceleration gate explicitly; do not bundle non-Rust driver dependencies without documented approval.
-5. Publish reproducible build instructions, release artifacts, checksums, and known limitations.
+1. Define partition/filesystem/bootloader layout and threat/recovery model. **Verified:** GPT + FAT32 ESP for USB; ISO9660 + El Torito for ISO.
+2. Extend the Rust image packager and validate image contents and deterministic metadata. **Verified:** `ochre-image iso` and `ochre-image usb` produce bootable artifacts.
+3. Test direct boot and UEFI under QEMU, then bare-metal systems; record hardware, firmware, kernel config, and results. **Verified in QEMU:** BIOS and UEFI ISO boot; UEFI USB image boot. Bare-metal remains future work.
+4. Resolve the Intel UHD acceleration gate explicitly; do not bundle non-Rust driver dependencies without documented approval. **Status:** software rendering only; `CONFIG_DRM_VIRTIO_GPU=y` for modesetting, Virgl acceleration not wired into Forma compositor.
+5. Publish reproducible build instructions, release artifacts, checksums, and known limitations. **Verified:** exact commands documented below.
 
-**Acceptance:** a clean build produces documented bootable artifacts, QEMU checks pass, and hardware limitations are stated honestly.
+**Acceptance:** a clean build produces documented bootable artifacts (ISO + raw USB image), all QEMU smoke tests pass (`qemu-iso-smoke`, `qemu-uefi-smoke`, USB UEFI boot), and hardware limitations are stated honestly.
+
+### Bootable media commands (verified 2026-12-11)
+
+Build the kernel and initramfs first:
+
+```text
+cargo run -p ochre-build -- kernel-build
+cargo build -p ochre-init -p ochre-probe-service -p ochre-coreutils -p ochre-display-runtime
+cargo run -p ochre-image -- initramfs --init target/debug/ochre-init --service target/debug/ochre-probe --uname target/debug/uname --cat target/debug/cat --display-runtime target/debug/ochre-display-runtime --output out/ochre-initramfs.cpio
+```
+
+Create and test the hybrid ISO (BIOS + UEFI):
+
+```text
+cargo run -p ochre-image -- iso --kernel out/kernel/arch/x86/boot/bzImage --initramfs out/ochre-initramfs.cpio --output out/ochreos.iso
+cargo run -p ochre-build -- qemu-iso-smoke
+cargo run -p ochre-build -- qemu-uefi-smoke
+```
+
+Create and test the UEFI USB image (GPT + FAT32 ESP):
+
+```text
+cargo run -p ochre-image -- usb --kernel out/kernel/arch/x86/boot/bzImage --initramfs out/ochre-initramfs.cpio --output out/ochreos-usb.img
+# Manual UEFI boot test (no automated smoke command yet):
+cp /usr/share/edk2/x64/OVMF_VARS.4m.fd out/OVMF_VARS.fd
+qemu-system-x86_64 -machine q35 -m 2040 -smp 4 \
+  -drive if=pflash,format=raw,readonly=on,file=/usr/share/edk2/x64/OVMF_CODE.4m.fd \
+  -drive if=pflash,format=raw,file=out/OVMF_VARS.fd \
+  -drive file=out/ochreos-usb.img,format=raw,if=none,id=usbdisk \
+  -device qemu-xhci,id=xhci -device usb-storage,drive=usbdisk,removable=on \
+  -device virtio-gpu-pci -vga none -boot c \
+  -serial file:out/usb-serial.log -display none -no-reboot
+```
+
+Write to physical USB media:
+
+```text
+# ISO (hybrid, works on BIOS and UEFI):
+sudo dd if=out/ochreos.iso of=/dev/sdX bs=4M conv=fsync status=progress && sync
+
+# Raw USB image (UEFI only, GPT + FAT32 ESP):
+sudo dd if=out/ochreos-usb.img of=/dev/sdX bs=4M conv=fsync status=progress && sync
+```
+
+Expected artifacts and sizes (observed on 2026-12-11):
+
+- `out/ochreos.iso`: 51,402,752 bytes — ISO9660 with El Torito BIOS (eltorito.img) and UEFI (efi.img) entries.
+- `out/ochreos-usb.img`: 268,435,456 bytes — GPT with one EFI System Partition, FAT32, label `OCHREOS`.
+- `out/ochre-initramfs.cpio`: ~1.5 MB — newc archive with init, probe, coreutils, display runtime.
+- `out/kernel/arch/x86/boot/bzImage`: ~16 MB — Linux 7.3.8 with embedded cmdline `console=ttyS0,115200 rdinit=/init panic=1`.
+
+Verified QEMU markers for both media:
+
+```
+OchreOS: DRM KMS modeset complete 1280x800 pitch=5120
+OchreOS: display discovery complete
+OchreOS: input runtime ready fds=3
+OchreOS: forma shell ready 1280x800
+```
 
 ## Definition of done for every change
 

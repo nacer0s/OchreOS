@@ -54,8 +54,22 @@ pub const SYS_MOUNT: usize = 165;
 pub const SYS_OPENAT: usize = 257;
 /// Linux x86_64 syscall number for `signalfd4`.
 pub const SYS_SIGNALFD4: usize = 289;
+/// Linux x86_64 syscall number for `fsync`.
+pub const SYS_FSYNC: usize = 74;
+/// Linux x86_64 syscall number for `clock_gettime`.
+pub const SYS_CLOCK_GETTIME: usize = 228;
+
 /// Linux x86_64 syscall number for `exit_group`.
 pub const SYS_EXIT_GROUP: usize = 231;
+
+/// `LINUX_REBOOT_MAGIC1`.
+pub const LINUX_REBOOT_MAGIC1: u64 = 0xfee1_dead;
+/// `LINUX_REBOOT_MAGIC2`.
+pub const LINUX_REBOOT_MAGIC2: u64 = 672_274_793;
+/// `LINUX_REBOOT_CMD_RESTART`.
+pub const LINUX_REBOOT_CMD_RESTART: u64 = 0x0123_4567;
+/// `LINUX_REBOOT_CMD_POWER_OFF`.
+pub const LINUX_REBOOT_CMD_POWER_OFF: u64 = 0x4321_fedc;
 
 /// Linux DRM mode-card resources request layout.
 ///

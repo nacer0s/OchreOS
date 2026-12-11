@@ -1,0 +1,11 @@
+[package]
+name = "ochre-forma-shell"
+version = "0.1.0"
+edition.workspace = true
+description = "Host-testable Forma shell navigation, app, and overlay state"
+
+[dependencies]
+ochre-forma = { path = "../forma" }
+
+[lints]
+workspace = true

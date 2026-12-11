@@ -4,14 +4,20 @@
 use core::ffi::c_void;
 use core::mem::MaybeUninit;
 use core::panic::PanicInfo;
+use ochre_forma_shell::{ShellEvent, ShellState};
 use ochre_linux_abi::{
     DRM_FORMAT_XRGB8888, DrmModeCardRes, DrmModeCreateDumb, DrmModeCrtc, DrmModeFbCmd2,
     DrmModeFbDirtyCmd, DrmModeGetConnector, DrmModeGetEncoder, DrmModeMapDumb, DrmModeModeInfo,
-    SYS_CLOSE, SYS_EXIT_GROUP, SYS_GETDENTS64, SYS_IOCTL, SYS_MMAP, SYS_OPENAT, SYS_PAUSE,
-    SYS_POLL, SYS_READ, SYS_WRITE, drm_mode_addfb2_ioctl, drm_mode_create_dumb_ioctl,
-    drm_mode_dirtyfb_ioctl, drm_mode_getconnector_ioctl, drm_mode_getencoder_ioctl,
-    drm_mode_getresources_ioctl, drm_mode_map_dumb_ioctl, drm_mode_setcrtc_ioctl, errno, syscall6,
+    LINUX_REBOOT_CMD_POWER_OFF, LINUX_REBOOT_CMD_RESTART, LINUX_REBOOT_MAGIC1, LINUX_REBOOT_MAGIC2,
+    SYS_CLOCK_GETTIME, SYS_CLOSE, SYS_EXIT_GROUP, SYS_GETDENTS64, SYS_IOCTL, SYS_MMAP, SYS_OPENAT,
+    SYS_PAUSE, SYS_POLL, SYS_READ, SYS_REBOOT, SYS_WRITE, drm_mode_addfb2_ioctl,
+    drm_mode_create_dumb_ioctl, drm_mode_dirtyfb_ioctl, drm_mode_getconnector_ioctl,
+    drm_mode_getencoder_ioctl, drm_mode_getresources_ioctl, drm_mode_map_dumb_ioctl,
+    drm_mode_setcrtc_ioctl, errno, syscall6,
 };
+
+mod canvas;
+mod shell_view;
 
 const AT_FDCWD: u64 = -100_i64 as u64;
 const O_RDONLY: u64 = 0;
@@ -26,6 +32,10 @@ const MAX_CONNECTOR_MODES: usize = 32;
 const MAX_INPUT_FDS: usize = 10;
 const POLLIN: i16 = 1;
 const EV_KEY: u16 = 1;
+const EV_REL: u16 = 2;
+const REL_X: u16 = 0;
+const REL_Y: u16 = 1;
+const BTN_LEFT: u16 = 272;
 
 core::arch::global_asm!(
     ".global _start",
@@ -209,18 +219,32 @@ fn input_loop(surface: &DisplaySurface) -> ! {
         index += 1;
     }
 
+    let mut shell = ShellState::new();
+    let mut uptime = uptime_seconds();
+    let mut frame = 0_u64;
+    shell.tick(uptime);
+    redraw(surface, &mut shell, frame);
+    frame += 1;
+    write_console(b"OchreOS: forma shell ready ");
+    write_decimal(surface.width);
+    write_console(b"x");
+    write_decimal(surface.height);
+    write_console(b"\n");
+
     write_console(b"OchreOS: input runtime ready fds=");
     write_decimal(count as u32);
     write_console(b"\n");
     loop {
+        // Wake periodically so the shell clock can advance and future spring
+        // animations can step without a separate timer service.
         // SAFETY: poll_fds is a valid writable array of poll descriptors with
-        // count entries; an infinite timeout is requested when there are none.
+        // count entries; a 250 ms timeout keeps the UI clock responsive.
         let ready = unsafe {
             syscall6(
                 SYS_POLL,
                 poll_fds.as_mut_ptr() as u64,
                 count as u64,
-                u64::MAX,
+                250,
                 0,
                 0,
                 0,
@@ -234,15 +258,45 @@ fn input_loop(surface: &DisplaySurface) -> ! {
         let mut slot = 0_usize;
         while slot < count {
             if poll_fds[slot].revents & POLLIN != 0 {
-                read_input_events(surface, input_fds[slot]);
+                read_input_events(surface, input_fds[slot], &mut shell);
                 poll_fds[slot].revents = 0;
             }
             slot += 1;
         }
+        uptime = uptime_seconds();
+        if shell.tick(uptime) {
+            shell.dirty = true;
+        }
+        if shell.dirty {
+            redraw(surface, &mut shell, frame);
+            frame += 1;
+        }
     }
 }
 
-fn read_input_events(surface: &DisplaySurface, fd: i64) {
+fn redraw(surface: &DisplaySurface, shell: &mut ShellState, frame: u64) {
+    // SAFETY: the dumb buffer was mapped with pitch * height bytes and stays
+    // valid while the display service owns the DRM descriptor.
+    let mut canvas = unsafe {
+        canvas::Canvas::new(surface.buffer, surface.pitch, surface.width, surface.height)
+    };
+    write_console(b"OchreOS: shell draw overlay=");
+    write_console(shell.overlay.name().as_bytes());
+    write_console(b" app=");
+    write_console(shell.app.title().as_bytes());
+    write_console(b"\n");
+    shell_view::draw(&mut canvas, shell);
+    // Re-commit the scanout after every software frame. Legacy SETCRTC is the
+    // portable way to guarantee the display backend observes the updated dumb
+    // buffer; atomic page flips and damage clips are future optimizations.
+    commit_modeset(surface);
+    shell.dirty = false;
+    write_console(b"OchreOS: shell frame=");
+    write_decimal(frame as u32);
+    write_console(b"\n");
+}
+
+fn read_input_events(surface: &DisplaySurface, fd: i64, shell: &mut ShellState) {
     let mut bytes = MaybeUninit::<[u8; 24 * 16]>::uninit();
     // SAFETY: bytes is writable storage for up to 16 Linux input_event records.
     let result = unsafe {
@@ -278,52 +332,116 @@ fn read_input_events(surface: &DisplaySurface, fd: i64) {
             bytes[offset + 23],
         ]);
         if kind == EV_KEY {
-            write_console(b"OchreOS: input key code=");
-            write_decimal(code as u32);
-            write_console(b" value=");
-            write_decimal(value as u32);
-            write_console(b"\n");
-            paint_input_indicator(surface, code);
+            if code == BTN_LEFT {
+                write_console(b"OchreOS: input pointer button=");
+                write_decimal(value as u32);
+                write_console(b"\n");
+                if value == 1 {
+                    let event = shell_view::pointer_click(shell, surface.width, surface.height);
+                    log_shell_event(surface, shell, event);
+                }
+            } else {
+                write_console(b"OchreOS: input key code=");
+                write_decimal(code as u32);
+                write_console(b" value=");
+                write_decimal(value as u32);
+                write_console(b"\n");
+                let event = shell.handle_key(code, value);
+                log_shell_event(surface, shell, event);
+            }
+        } else if kind == EV_REL {
+            let was_visible = shell.pointer_visible;
+            let (dx, dy) = match code {
+                REL_X => (value, 0),
+                REL_Y => (0, value),
+                _ => (0, 0),
+            };
+            shell.move_pointer(dx, dy, surface.width, surface.height);
+            if !was_visible {
+                write_console(b"OchreOS: input pointer online\n");
+            }
         }
         offset += 24;
     }
 }
 
-fn paint_input_indicator(surface: &DisplaySurface, code: u16) {
-    let bar_height = 48_u32;
-    let margin = 24_u32;
-    let max_width = surface.width.saturating_sub(margin * 2);
-    let width = (max_width / 64).saturating_add((code as u32 % 32) * (max_width / 128));
-    let color = if code.is_multiple_of(2) {
-        0x00D0_8A4A
-    } else {
-        0x0075_9A6A
-    };
-    fill_rect(
-        surface,
-        margin,
-        surface.height.saturating_sub(bar_height + margin),
-        core::cmp::min(width.saturating_add(max_width / 8), max_width),
-        bar_height,
-        color,
-    );
-    dirty_framebuffer(surface.fd, surface.framebuffer_id);
+fn log_shell_event(surface: &DisplaySurface, shell: &ShellState, event: ShellEvent) {
+    match event {
+        ShellEvent::App(app) => {
+            write_console(b"OchreOS: shell app=");
+            write_console(app.title().as_bytes());
+            write_console(b"\n");
+        }
+        ShellEvent::Overlay(overlay) => {
+            write_console(b"OchreOS: shell overlay=");
+            write_console(overlay.name().as_bytes());
+            write_console(b"\n");
+        }
+        ShellEvent::Command => {
+            write_console(b"OchreOS: shell command=");
+            write_console(shell.last_command.as_str().as_bytes());
+            write_console(b"\n");
+        }
+        ShellEvent::PowerOff => {
+            write_console(b"OchreOS: shell power off requested\n");
+            let _ = surface;
+            reboot(LINUX_REBOOT_CMD_POWER_OFF, b"power off");
+        }
+        ShellEvent::Restart => {
+            write_console(b"OchreOS: shell restart requested\n");
+            let _ = surface;
+            reboot(LINUX_REBOOT_CMD_RESTART, b"restart");
+        }
+        ShellEvent::None | ShellEvent::Redraw => {}
+    }
 }
 
-fn fill_rect(surface: &DisplaySurface, left: u32, top: u32, width: u32, height: u32, color: u32) {
-    let right = core::cmp::min(left.saturating_add(width), surface.width);
-    let bottom = core::cmp::min(top.saturating_add(height), surface.height);
-    let mut y = top;
-    while y < bottom {
-        let row = unsafe { surface.buffer.add(y as usize * surface.pitch as usize) }.cast::<u32>();
-        let mut x = left;
-        while x < right {
-            unsafe {
-                core::ptr::write_volatile(row.add(x as usize), color);
-            }
-            x += 1;
-        }
-        y += 1;
+fn reboot(command: u64, label: &[u8]) {
+    // SAFETY: the reboot syscall takes scalar flags only; the service runs as
+    // root in the initramfs, so the kernel either reboots or returns an errno.
+    let result = unsafe {
+        syscall6(
+            SYS_REBOOT,
+            LINUX_REBOOT_MAGIC1,
+            LINUX_REBOOT_MAGIC2,
+            command,
+            0,
+            0,
+            0,
+        )
+    };
+    if let Some(code) = errno(result) {
+        write_kms_failure(label, code);
+    }
+}
+
+fn uptime_seconds() -> u64 {
+    #[repr(C)]
+    struct KernelTimespec {
+        seconds: i64,
+        nanoseconds: i64,
+    }
+    let mut now = KernelTimespec {
+        seconds: 0,
+        nanoseconds: 0,
+    };
+    // CLOCK_MONOTONIC is 1 on Linux.
+    // SAFETY: now is a writable timespec valid for the duration of the call.
+    let result = unsafe {
+        syscall6(
+            SYS_CLOCK_GETTIME,
+            1,
+            (&mut now as *mut KernelTimespec) as u64,
+            0,
+            0,
+            0,
+            0,
+        )
+    };
+    if errno(result).is_some() || now.seconds < 0 {
+        0
+    } else {
+        now.seconds as u64
     }
 }
 
@@ -571,7 +689,6 @@ fn setup_kms(path: &'static [u8]) -> Option<DisplaySurface> {
         return None;
     }
     let buffer = mapped as *mut u8;
-    draw_surface(buffer, dumb.pitch, dumb.width, dumb.height);
 
     let mut framebuffer = DrmModeFbCmd2 {
         width: dumb.width,
@@ -616,6 +733,9 @@ fn setup_kms(path: &'static [u8]) -> Option<DisplaySurface> {
         width: dumb.width,
         height: dumb.height,
         framebuffer_id: framebuffer.fb_id,
+        crtc_id,
+        connector_id: selected_connector.connector_id,
+        mode,
     };
     write_console(b"OchreOS: KMS modeset complete ");
     write_decimal(dumb.width);
@@ -634,6 +754,27 @@ struct DisplaySurface {
     width: u32,
     height: u32,
     framebuffer_id: u32,
+    crtc_id: u32,
+    connector_id: u32,
+    mode: DrmModeModeInfo,
+}
+
+fn commit_modeset(surface: &DisplaySurface) {
+    let mut crtc = DrmModeCrtc {
+        crtc_id: surface.crtc_id,
+        fb_id: surface.framebuffer_id,
+        mode_valid: 1,
+        mode: surface.mode,
+        count_connectors: 1,
+        set_connectors_ptr: (&surface.connector_id as *const u32) as u64,
+        ..Default::default()
+    };
+    let _ = drm_ioctl(
+        surface.fd,
+        drm_mode_setcrtc_ioctl(),
+        (&mut crtc as *mut DrmModeCrtc).cast(),
+        b"SETCRTC",
+    );
 }
 
 fn dirty_framebuffer(fd: i64, framebuffer_id: u32) {
@@ -669,60 +810,6 @@ fn write_kms_failure(step: &[u8], code: i32) {
     write_console(b" failed errno=");
     write_decimal(code as u32);
     write_console(b"\n");
-}
-
-fn draw_surface(buffer: *mut u8, pitch: u32, width: u32, height: u32) {
-    let background = 0x0018_120E;
-    let surface = 0x002A_211B;
-    let accent = 0x00D0_8A4A;
-    let highlight = 0x00F2_C18C;
-    let green = 0x0075_9A6A;
-    let blue = 0x006B_8FA8;
-    let card_left = width / 6;
-    let card_right = width - card_left;
-    let card_top = height / 5;
-    let card_bottom = height - card_top;
-    let chip_size = core::cmp::min(width, height) / 10;
-    let mut y = 0_u32;
-    while y < height {
-        let row = unsafe { buffer.add(y as usize * pitch as usize) }.cast::<u32>();
-        let mut x = 0_u32;
-        while x < width {
-            let mut color = background;
-            if x < 8 || y < 8 || x >= width - 8 || y >= height - 8 {
-                color = accent;
-            } else if x >= card_left && x < card_right && y >= card_top && y < card_bottom {
-                color = surface;
-                if y < card_top + 72 {
-                    color = accent;
-                } else if x < card_left + 12
-                    || (y > card_bottom - chip_size - 48
-                        && y < card_bottom - 48
-                        && x > card_left + 48
-                        && x < card_left + 48 + chip_size)
-                {
-                    color = highlight;
-                } else if y > card_bottom - chip_size - 48
-                    && y < card_bottom - 48
-                    && x > card_left + 80 + chip_size
-                    && x < card_left + 80 + chip_size * 2
-                {
-                    color = green;
-                } else if y > card_bottom - chip_size - 48
-                    && y < card_bottom - 48
-                    && x > card_left + 112 + chip_size * 2
-                    && x < card_left + 112 + chip_size * 3
-                {
-                    color = blue;
-                }
-            }
-            unsafe {
-                core::ptr::write_volatile(row.add(x as usize), color);
-            }
-            x += 1;
-        }
-        y += 1;
-    }
 }
 
 fn probe_drm_card(path: &'static [u8]) -> bool {
