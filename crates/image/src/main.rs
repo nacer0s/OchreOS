@@ -268,15 +268,15 @@ menuentry "OchreOS (Rust-first Linux)" {
 "#;
     fs::write(grub_dir.join("grub.cfg"), grub_cfg)?;
 
-    // The removable-media loader embeds a tiny early configuration. It uses
-    // the known GPT partition rather than a filesystem label so it works on
-    // firmware that exposes USB disks with different device names.
+    // The removable-media loader embeds a tiny early configuration that finds
+    // the ESP by filesystem label (OCHREOS), so it works regardless of whether
+    // the firmware enumerates the USB as hd0, hd1, etc.
     let early_cfg = workdir.join("early.cfg");
     fs::write(
         &early_cfg,
         r#"insmod part_gpt
 insmod fat
-set root=(hd0,gpt1)
+search --no-floppy --label OCHREOS --set=root
 linux ($root)/boot/vmlinuz console=ttyS0,115200 rdinit=/init panic=1
 initrd ($root)/boot/initramfs.cpio
 boot
@@ -290,7 +290,7 @@ boot
             "x86_64-efi",
             "-o",
             efi_image.to_str().unwrap_or_default(),
-            "--install-modules=part_gpt fat linux normal",
+            "--install-modules=part_gpt fat linux normal search search_label",
             "--compress=xz",
             &format!(
                 "boot/grub/grub.cfg={}",
