@@ -23,7 +23,7 @@ From the repository root:
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo build -p ochre-init -p ochre-probe-service -p ochre-coreutils
-cargo run -p ochre-image -- initramfs --init target/debug/ochre-init --service target/debug/ochre-probe --uname target/debug/uname --cat target/debug/cat --output out/ochre-initramfs.cpio
+cargo run -p ochre-image -- initramfs --init target/debug/ochre-init --service target/debug/ochre-probe --uname target/debug/uname --cat target/debug/cat --display-runtime target/debug/ochre-display-runtime --output out/ochre-initramfs.cpio
 cargo run -p ochre-build -- qemu-smoke
 ```
 
@@ -44,7 +44,7 @@ To manually exercise orderly shutdown, build the test-only probe (it sends SIGTE
 ```text
 cargo build -p ochre-init -p ochre-probe-service -p ochre-coreutils
 cargo build -p ochre-probe-service --features ochre-probe-service/shutdown-test
-cargo run -p ochre-image -- initramfs --init target/debug/ochre-init --service target/debug/ochre-probe --uname target/debug/uname --cat target/debug/cat --output out/ochre-initramfs.cpio
+cargo run -p ochre-image -- initramfs --init target/debug/ochre-init --service target/debug/ochre-probe --uname target/debug/uname --cat target/debug/cat --display-runtime target/debug/ochre-display-runtime --output out/ochre-initramfs.cpio
 cargo run -p ochre-build -- qemu-supervision-smoke
 ```
 

@@ -1,4 +1,6 @@
 use std::env;
+use std::io::Write;
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::thread;
@@ -23,6 +25,7 @@ fn main() -> ExitCode {
         Some("qemu") => qemu_boot(Path::new(".")),
         Some("qemu-smoke") => qemu_smoke(Path::new(".")),
         Some("qemu-supervision-smoke") => qemu_supervision_smoke(Path::new(".")),
+        Some("qemu-input-smoke") => qemu_input_smoke(Path::new(".")),
         Some("display-probe") => display_probe(Path::new(".")),
 
         Some("help") | Some("--help") | Some("-h") | None => {
@@ -48,8 +51,9 @@ fn print_help() {
          kernel-config    Generate the out-of-tree x86_64 kernel config\n\
          kernel-build     Configure and compile the kernel bzImage\n\
          qemu             Boot the kernel and initramfs on QEMU serial\n\
-         qemu-smoke       Boot until the probe service marker or timeout\n\
+         qemu-smoke       Boot until the probe and display markers or timeout\n\
          qemu-supervision-smoke  Boot and validate supervision/shutdown markers\n\
+         qemu-input-smoke  Boot, inject evdev keys, and capture a screendump\n\
          display-probe    Run host display backend and framebuffer discovery\n\
          help             Show this help"
     );
@@ -293,8 +297,9 @@ fn qemu_boot(root: &Path) -> ExitCode {
         }
     };
 
-    println!("Starting QEMU; press Ctrl-C to stop the VM");
-    match qemu_command(&kernel, &initramfs, "stdio").status() {
+    let display = env::var("OCHRE_QEMU_DISPLAY").unwrap_or_else(|_| "none".to_owned());
+    println!("Starting QEMU with display `{display}`; press Ctrl-C to stop the VM");
+    match qemu_command(&kernel, &initramfs, "stdio", None, &display).status() {
         Ok(status) if status.success() => ExitCode::SUCCESS,
         Ok(status) => {
             eprintln!("QEMU exited with {status}");
@@ -338,7 +343,7 @@ fn qemu_smoke(root: &Path) -> ExitCode {
         return ExitCode::FAILURE;
     }
     let serial_target = format!("file:{}", serial_log.display());
-    let mut child = match qemu_command(&kernel, &initramfs, &serial_target)
+    let mut child = match qemu_command(&kernel, &initramfs, &serial_target, None, "none")
         .stdout(Stdio::null())
         .stderr(Stdio::inherit())
         .spawn()
@@ -350,11 +355,13 @@ fn qemu_smoke(root: &Path) -> ExitCode {
         }
     };
 
-    println!("Waiting up to 60 seconds for the supervised probe service marker");
+    println!("Waiting up to 60 seconds for the supervised probe and display markers");
     let deadline = Instant::now() + Duration::from_secs(60);
     loop {
-        let output = std::fs::read_to_string(&serial_log).unwrap_or_default();
-        if output.contains("OchreOS: probe service online") {
+        let output = read_serial_log(&serial_log);
+        if output.contains("OchreOS: probe service online")
+            && output.contains("OchreOS: display discovery complete")
+        {
             let _ = child.kill();
             let _ = child.wait();
             return match validate_boot_log(&output, &expected_version) {
@@ -428,7 +435,7 @@ fn qemu_supervision_smoke(root: &Path) -> ExitCode {
         return ExitCode::FAILURE;
     }
     let serial_target = format!("file:{}", serial_log.display());
-    let mut child = match qemu_command(&kernel, &initramfs, &serial_target)
+    let mut child = match qemu_command(&kernel, &initramfs, &serial_target, None, "none")
         .stdout(Stdio::null())
         .stderr(Stdio::inherit())
         .spawn()
@@ -443,7 +450,7 @@ fn qemu_supervision_smoke(root: &Path) -> ExitCode {
     println!("Waiting up to 60 seconds for supervised shutdown markers");
     let deadline = Instant::now() + Duration::from_secs(60);
     loop {
-        let output = std::fs::read_to_string(&serial_log).unwrap_or_default();
+        let output = read_serial_log(&serial_log);
         if output.contains("reboot: Power down") {
             let _ = child.kill();
             let _ = child.wait();
@@ -483,6 +490,186 @@ fn qemu_supervision_smoke(root: &Path) -> ExitCode {
             return ExitCode::FAILURE;
         }
         thread::sleep(Duration::from_millis(100));
+    }
+}
+
+fn read_serial_log(path: &Path) -> String {
+    String::from_utf8_lossy(&std::fs::read(path).unwrap_or_default()).into_owned()
+}
+
+fn qemu_input_smoke(root: &Path) -> ExitCode {
+    let (kernel, initramfs) = match boot_inputs(root) {
+        Ok(inputs) => inputs,
+        Err(error) => {
+            eprintln!("error: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let root = match root.canonicalize() {
+        Ok(root) => root,
+        Err(error) => {
+            eprintln!("error: cannot resolve repository root: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let expected_version = match kernel_version(&root) {
+        Ok(version) => version,
+        Err(error) => {
+            eprintln!("error: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+
+    let serial_log = root.join("out/qemu-input-smoke-serial.log");
+    let monitor_socket = root.join("out/qemu-monitor.sock");
+    let screenshot = root.join("out/forma-screenshot.ppm");
+    if let Err(error) = std::fs::File::create(&serial_log) {
+        eprintln!(
+            "error: cannot truncate serial log {}: {error}",
+            serial_log.display()
+        );
+        return ExitCode::FAILURE;
+    }
+    let _ = std::fs::remove_file(&monitor_socket);
+    let _ = std::fs::remove_file(&screenshot);
+    let serial_target = format!("file:{}", serial_log.display());
+    let monitor_target = format!("unix:{},server=on,wait=off", monitor_socket.display());
+    let mut child = match qemu_command(
+        &kernel,
+        &initramfs,
+        &serial_target,
+        Some(&monitor_target),
+        "none",
+    )
+    .stdout(Stdio::null())
+    .stderr(Stdio::inherit())
+    .spawn()
+    {
+        Ok(child) => child,
+        Err(error) => {
+            eprintln!("error: could not start QEMU: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+
+    println!("Waiting for the display and input runtime");
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let output = read_serial_log(&serial_log);
+        if output.contains("OchreOS: input runtime ready") {
+            break;
+        }
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                eprintln!("QEMU exited before the input runtime: {status}");
+                eprintln!("Serial output:\n{output}");
+                return ExitCode::FAILURE;
+            }
+            Ok(None) => {}
+            Err(error) => {
+                eprintln!("error: could not check QEMU status: {error}");
+                let _ = child.kill();
+                let _ = child.wait();
+                return ExitCode::FAILURE;
+            }
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            eprintln!("QEMU input smoke test timed out; serial output:\n{output}");
+            return ExitCode::FAILURE;
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+
+    let mut monitor = match connect_monitor(&monitor_socket) {
+        Ok(monitor) => monitor,
+        Err(error) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            eprintln!("error: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    if let Err(error) = monitor.write_all(b"sendkey a\nsendkey ret\n") {
+        let _ = child.kill();
+        let _ = child.wait();
+        eprintln!("error: cannot send QEMU keys: {error}");
+        return ExitCode::FAILURE;
+    }
+
+    println!("Waiting for an injected key event");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let output = read_serial_log(&serial_log);
+        if output.contains("OchreOS: input key code=") {
+            break;
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            eprintln!("QEMU input smoke test timed out waiting for a key event");
+            eprintln!("Serial output:\n{output}");
+            return ExitCode::FAILURE;
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+
+    thread::sleep(Duration::from_millis(300));
+    let command = format!("screendump {}\n", screenshot.display());
+    if let Err(error) = monitor.write_all(command.as_bytes()) {
+        let _ = child.kill();
+        let _ = child.wait();
+        eprintln!("error: cannot request QEMU screendump: {error}");
+        return ExitCode::FAILURE;
+    }
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        if std::fs::metadata(&screenshot).is_ok_and(|metadata| metadata.len() > 0) {
+            break;
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            eprintln!("QEMU screendump was not created");
+            return ExitCode::FAILURE;
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+
+    let _ = child.kill();
+    let _ = child.wait();
+    let output = read_serial_log(&serial_log);
+    if let Err(error) = validate_boot_log(&output, &expected_version) {
+        eprintln!("QEMU input smoke test failed: {error}");
+        eprintln!("Serial output:\n{output}");
+        return ExitCode::FAILURE;
+    }
+    if !output.contains("OchreOS: KMS modeset complete") {
+        eprintln!("QEMU input smoke test failed: KMS modeset marker is missing");
+        return ExitCode::FAILURE;
+    }
+    println!(
+        "QEMU input smoke test passed; serial log: {}; screendump: {}",
+        serial_log.display(),
+        screenshot.display()
+    );
+    ExitCode::SUCCESS
+}
+
+fn connect_monitor(socket: &Path) -> Result<UnixStream, String> {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        match UnixStream::connect(socket) {
+            Ok(stream) => return Ok(stream),
+            Err(_) if Instant::now() < deadline => {
+                thread::sleep(Duration::from_millis(100));
+            }
+            Err(error) => {
+                return Err(format!("cannot connect to QEMU monitor: {error}"));
+            }
+        }
     }
 }
 
@@ -561,7 +748,13 @@ fn boot_inputs(root: &Path) -> Result<(PathBuf, PathBuf), String> {
     Ok((kernel, initramfs))
 }
 
-fn qemu_command(kernel: &Path, initramfs: &Path, serial_target: &str) -> Command {
+fn qemu_command(
+    kernel: &Path,
+    initramfs: &Path,
+    serial_target: &str,
+    monitor_target: Option<&str>,
+    display_target: &str,
+) -> Command {
     let mut command = Command::new("qemu-system-x86_64");
     command
         .args(["-machine", "q35", "-m", "2048", "-smp", "2"])
@@ -572,12 +765,16 @@ fn qemu_command(kernel: &Path, initramfs: &Path, serial_target: &str) -> Command
         .args([
             "-append",
             "console=ttyS0,115200 rdinit=/init panic=1",
-            "-display",
+            "-device",
+            "virtio-gpu-pci",
+            "-vga",
             "none",
-            "-serial",
+            "-display",
         ])
+        .arg(display_target)
+        .args(["-serial"])
         .arg(serial_target)
-        .args(["-monitor", "none", "-no-reboot"]);
+        .args(["-monitor", monitor_target.unwrap_or("none"), "-no-reboot"]);
     command
 }
 

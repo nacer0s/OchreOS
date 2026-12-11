@@ -46,15 +46,15 @@ The deterministic `newc` archive booted under QEMU and reached the no-libc Rust 
 
 **Acceptance:** a QEMU session reaches a stable multi-service state and shuts down without an external init system or shell dependency.
 
-## 4. Display and input foundation
+## 4. Display and input foundation — acceptance verified in QEMU
 
-1. Enable/test QEMU virtio display/input and selected Intel kernel DRM drivers. **In progress:** static display runtime discovery is verified through QEMU serial.
-2. Implement DRM/KMS discovery and modesetting, plus evdev enumeration and event parsing. **Partial:** sysfs and evdev discovery is implemented; `/dev/dri` resource queries and modesetting are next.
-3. Render a diagnostic scene with the Rust software renderer.
-4. Implement compositor protocol primitives and surface lifecycle, then client input/focus behavior.
-5. Document supported hardware and the distinction between modesetting and GPU acceleration.
+1. Enable/test QEMU virtio display/input and selected Intel kernel DRM drivers. **Verified in QEMU:** virtio-gpu, virtio input support, and i915/Xe build configuration. Intel hardware remains untested.
+2. Implement DRM/KMS discovery and modesetting, plus evdev enumeration and event parsing. **Verified:** `GETRESOURCES`, connector/mode/encoder/CRTC selection, dumb-buffer framebuffer creation, `SETCRTC`, and evdev key reads.
+3. Render a diagnostic scene with the Rust software renderer. **Verified:** XRGB8888 scene rendered into a 1280x800 scanout and captured from QEMU.
+4. Implement compositor protocol primitives and surface lifecycle, then client input/focus behavior. **Next:** the current runtime composes one display-owned diagnostic surface; multi-surface compositor and focus routing are not implemented.
+5. Document supported hardware and the distinction between modesetting and GPU acceleration. **Verified:** see [Display and input foundation](development/display-input.md).
 
-**Acceptance:** the VM displays a stable test surface, receives input, and reports a useful fallback when no supported device is found.
+**Acceptance:** the VM displays a stable test surface, receives injected evdev input, and reports a useful fallback when no supported device is found. Verified with `qemu-smoke`, `qemu-input-smoke`, and a 1280x800 QEMU screendump.
 
 ## 5. Forma visual foundations
 

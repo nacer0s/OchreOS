@@ -12,7 +12,7 @@ From the repository root:
 
 ```text
 cargo build -p ochre-init -p ochre-probe-service -p ochre-coreutils
-cargo run -p ochre-image -- initramfs --init target/debug/ochre-init --service target/debug/ochre-probe --uname target/debug/uname --cat target/debug/cat --output out/ochre-initramfs.cpio
+cargo run -p ochre-image -- initramfs --init target/debug/ochre-init --service target/debug/ochre-probe --uname target/debug/uname --cat target/debug/cat --display-runtime target/debug/ochre-display-runtime --output out/ochre-initramfs.cpio
 ```
 
 Expected: `out/ochre-initramfs.cpio` is created and the tool reports both binary sizes and output path. `cargo test -p ochre-image` validates CPIO headers, executable modes, the console device number, entry ordering, embedded service bytes, and deterministic output.

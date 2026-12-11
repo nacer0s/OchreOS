@@ -12,7 +12,7 @@ From the repository root:
 cargo build -p ochre-init -p ochre-probe-service -p ochre-coreutils
 readelf -d target/debug/ochre-init
 readelf -d target/debug/ochre-probe
-cargo run -p ochre-image -- initramfs --init target/debug/ochre-init --service target/debug/ochre-probe --uname target/debug/uname --cat target/debug/cat --output out/ochre-initramfs.cpio
+cargo run -p ochre-image -- initramfs --init target/debug/ochre-init --service target/debug/ochre-probe --uname target/debug/uname --cat target/debug/cat --display-runtime target/debug/ochre-display-runtime --output out/ochre-initramfs.cpio
 cargo run -p ochre-build -- qemu-smoke
 ```
 

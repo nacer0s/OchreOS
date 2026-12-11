@@ -12,6 +12,7 @@ This documentation is developed alongside the implementation. Each phase should 
 - [Kernel configuration](development/kernel-config.md)
 - [Rust initramfs packaging](development/initramfs.md)
 - [First QEMU boot](development/booting.md)
+- [Display and input foundation](development/display-input.md)
 - [End-to-end milestone plan](milestones.md)
 
 ## Documentation policy
@@ -33,6 +34,6 @@ Mark commands as **verified** only after running them in this repository. Clearl
 - Kernel configuration and reproducible out-of-tree build.
 - Rust initramfs generation and QEMU/UEFI boot.
 - PID 1, mounts, service lifecycle, and shutdown.
-- Device events, evdev, DRM/KMS, compositor, and renderer.
+- Compositor protocol, surface lifecycle, and Forma renderer.
 - Forma color science, shape system, motion, typography, and icons.
 - Native applications, image format, bare-metal testing, and releases.
