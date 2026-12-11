@@ -14,6 +14,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ochre-display"
+version = "0.1.0"
+
+[[package]]
+name = "ochre-display-runtime"
+version = "0.1.0"
+dependencies = [
+ "ochre-linux-abi",
+]
+
+[[package]]
 name = "ochre-image"
 version = "0.1.0"
 

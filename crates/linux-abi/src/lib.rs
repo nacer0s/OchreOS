@@ -40,6 +40,8 @@ pub const SYS_MMAP: usize = 9;
 pub const SYS_MUNMAP: usize = 11;
 /// Linux x86_64 syscall number for `ioctl`.
 pub const SYS_IOCTL: usize = 16;
+/// Linux x86_64 syscall number for `getdents64`.
+pub const SYS_GETDENTS64: usize = 217;
 /// Linux x86_64 syscall number for `pause`.
 pub const SYS_PAUSE: usize = 34;
 /// Linux x86_64 syscall number for `uname`.

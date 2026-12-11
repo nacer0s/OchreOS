@@ -137,27 +137,45 @@ fn supervise_probe_service() -> ! {
 
     write_console(SIGNAL_READY_MESSAGE);
     write_console(b"OchreOS: service table validated; starting probe\n");
-    let mut child_pid = spawn_probe_service(service);
-    let mut restart_state = RestartState::initial();
+    let mut probe_pid = spawn_probe_service(service);
+    let display_service = &SERVICE_TABLE[1];
+    write_service_name(display_service);
+    let mut display_pid = spawn_probe_service(display_service);
+    let mut probe_restart = RestartState::initial();
+    let mut display_restart = RestartState::initial();
     write_console(SUPERVISOR_MESSAGE);
     loop {
         match wait_for_signal(signal_fd as i32) {
             SIGCHLD => {
-                let waited_status = reap_if_exited_status(child_pid);
-                if let Some(status) = waited_status {
-                    if restart_policy_allows(service.restart, status) && restart_state.has_budget()
+                let probe_status = reap_if_exited_status(probe_pid);
+                if let Some(status) = probe_status {
+                    if restart_policy_allows(service.restart, status) && probe_restart.has_budget()
                     {
                         write_console(RESTART_MESSAGE);
-                        restart_state = restart_state.record_failure();
-                        sleep_for_ms(restart_state.next_delay_ms());
-                        child_pid = spawn_probe_service(service);
+                        probe_restart = probe_restart.record_failure();
+                        sleep_for_ms(probe_restart.next_delay_ms());
+                        probe_pid = spawn_probe_service(service);
                     } else {
                         write_console(BACKOFF_LIMIT_MESSAGE);
-                        shutdown(child_pid);
+                        shutdown(probe_pid);
+                    }
+                }
+
+                let display_status = reap_if_exited_status(display_pid);
+                if let Some(status) = display_status {
+                    if restart_policy_allows(display_service.restart, status)
+                        && display_restart.has_budget()
+                    {
+                        write_console(b"OchreOS: display service exited; restarting\n");
+                        display_restart = display_restart.record_failure();
+                        sleep_for_ms(display_restart.next_delay_ms());
+                        display_pid = spawn_probe_service(display_service);
+                    } else {
+                        write_console(b"OchreOS: display restart limit reached\n");
                     }
                 }
             }
-            SIGTERM | SIGINT => shutdown(child_pid),
+            SIGTERM | SIGINT => shutdown_two_services(probe_pid, display_pid),
             _ => {}
         }
     }
@@ -264,7 +282,14 @@ const PROBE_SERVICE: ServiceDefinition = ServiceDefinition {
     dependencies: &[],
 };
 
-const SERVICE_TABLE: &[ServiceDefinition] = &[PROBE_SERVICE];
+const DISPLAY_SERVICE: ServiceDefinition = ServiceDefinition {
+    name: b"display",
+    executable: b"/sbin/ochre-display-runtime\0",
+    restart: RestartPolicy::Always,
+    dependencies: &[b"probe"],
+};
+
+const SERVICE_TABLE: &[ServiceDefinition] = &[PROBE_SERVICE, DISPLAY_SERVICE];
 
 #[derive(Clone, Copy)]
 struct RestartState {
@@ -437,44 +462,43 @@ fn spawn_probe_service(service: &ServiceDefinition) -> i64 {
 }
 
 fn supervise_services_with_wait4() -> ! {
-    let service = &SERVICE_TABLE[0];
-    let mut restart_state = RestartState::initial();
+    let probe_service = &SERVICE_TABLE[0];
+    let display_service = &SERVICE_TABLE[1];
+    let mut probe_restart = RestartState::initial();
+    let mut display_restart = RestartState::initial();
     loop {
-        let child_pid = spawn_probe_service(service);
+        let probe_pid = spawn_probe_service(probe_service);
+        let display_pid = spawn_probe_service(display_service);
         write_console(SUPERVISOR_MESSAGE);
-        let mut status = 0_i32;
-        loop {
-            // SAFETY: status points to writable stack storage. wait4 blocks on
-            // this child and rusage is not requested.
-            let waited = unsafe {
-                syscall6(
-                    SYS_WAIT4,
-                    child_pid as u64,
-                    (&mut status as *mut i32) as u64,
-                    0,
-                    0,
-                    0,
-                    0,
-                )
-            };
-            if waited == child_pid || errno(waited) == Some(ECHILD) {
-                break;
-            }
-            if errno(waited) == Some(EINTR) {
+
+        let mut probe_status = 0_i32;
+        let probe_waited = unsafe {
+            syscall6(
+                SYS_WAIT4,
+                probe_pid as u64,
+                (&mut probe_status as *mut i32) as u64,
+                0,
+                0,
+                0,
+                0,
+            )
+        };
+        if probe_waited == probe_pid || errno(probe_waited) == Some(ECHILD) {
+            if probe_restart.has_budget() {
+                write_console(RESTART_MESSAGE);
+                probe_restart = probe_restart.record_failure();
+                sleep_for_ms(probe_restart.next_delay_ms());
                 continue;
             }
-            if errno(waited).is_some() {
-                write_console(WAIT_FAILURE_MESSAGE);
-                break;
-            }
-        }
-        if restart_state.has_budget() {
-            write_console(RESTART_MESSAGE);
-            restart_state = restart_state.record_failure();
-            sleep_for_ms(restart_state.next_delay_ms());
-        } else {
             write_console(BACKOFF_LIMIT_MESSAGE);
-            shutdown(child_pid);
+            shutdown_two_services(probe_pid, display_pid);
+        }
+
+        if display_restart.has_budget() {
+            display_restart = display_restart.record_failure();
+            sleep_for_ms(display_restart.next_delay_ms());
+        } else {
+            write_console(b"OchreOS: display restart limit reached\n");
         }
     }
 }
@@ -574,6 +598,59 @@ fn reap_if_exited_status(child_pid: i64) -> Option<Option<i32>> {
     } else {
         write_console(WAIT_FAILURE_MESSAGE);
         None
+    }
+}
+
+fn shutdown_two_services(probe_pid: i64, display_pid: i64) -> ! {
+    write_console(SHUTDOWN_MESSAGE);
+    for child_pid in [probe_pid, display_pid] {
+        let killed = unsafe { syscall6(SYS_KILL, child_pid as u64, SIGTERM as u64, 0, 0, 0, 0) };
+        if errno(killed).is_some() && errno(killed) != Some(3) {
+            write_console(WAIT_FAILURE_MESSAGE);
+        }
+
+        let mut status = 0_i32;
+        loop {
+            let waited = unsafe {
+                syscall6(
+                    SYS_WAIT4,
+                    child_pid as u64,
+                    (&mut status as *mut i32) as u64,
+                    0,
+                    0,
+                    0,
+                    0,
+                )
+            };
+            if waited == child_pid || errno(waited) == Some(ECHILD) {
+                break;
+            }
+            if errno(waited) == Some(EINTR) {
+                continue;
+            }
+            if errno(waited).is_some() {
+                write_console(WAIT_FAILURE_MESSAGE);
+                break;
+            }
+        }
+    }
+
+    unsafe {
+        syscall6(
+            SYS_REBOOT,
+            REBOOT_MAGIC1,
+            REBOOT_MAGIC2,
+            REBOOT_CMD_POWER_OFF,
+            0,
+            0,
+            0,
+        );
+    }
+    write_console(POWEROFF_FAILURE_MESSAGE);
+    loop {
+        unsafe {
+            syscall6(SYS_PAUSE, 0, 0, 0, 0, 0, 0);
+        }
     }
 }
 
@@ -775,10 +852,16 @@ mod tests {
 
     #[test]
     fn service_table_keeps_probe_first() {
-        assert_eq!(SERVICE_TABLE.len(), 1);
+        assert_eq!(SERVICE_TABLE.len(), 2);
         assert_eq!(SERVICE_TABLE[0].name, b"probe");
         assert_eq!(SERVICE_TABLE[0].executable, b"/sbin/ochre-probe\0");
         assert!(SERVICE_TABLE[0].dependencies.is_empty());
+        assert_eq!(SERVICE_TABLE[1].name, b"display");
+        assert_eq!(
+            SERVICE_TABLE[1].executable,
+            b"/sbin/ochre-display-runtime\0"
+        );
+        assert_eq!(SERVICE_TABLE[1].dependencies, &[b"probe" as &[u8]]);
     }
 
     #[test]

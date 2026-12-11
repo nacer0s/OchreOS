@@ -19,10 +19,10 @@ jobs:
       - name: Test workspace
         run: cargo test --workspace
       - name: Link no_std system processes
-        run: cargo build -p ochre-init -p ochre-probe-service -p ochre-coreutils
+        run: cargo build -p ochre-init -p ochre-probe-service -p ochre-coreutils -p ochre-display-runtime
       - name: Check shutdown-test probe mode
         run: cargo check -p ochre-probe-service --features shutdown-test
       - name: Package initramfs
-        run: cargo run -p ochre-image -- initramfs --init target/debug/ochre-init --service target/debug/ochre-probe --uname target/debug/uname --cat target/debug/cat --output "$RUNNER_TEMP/ochre-initramfs.cpio"
+        run: cargo run -p ochre-image -- initramfs --init target/debug/ochre-init --service target/debug/ochre-probe --uname target/debug/uname --cat target/debug/cat --display-runtime target/debug/ochre-display-runtime --output "$RUNNER_TEMP/ochre-initramfs.cpio"
       - name: Smoke-test supervisor unit validation
         run: cargo test -p ochre-build

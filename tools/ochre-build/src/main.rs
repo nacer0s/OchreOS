@@ -23,6 +23,7 @@ fn main() -> ExitCode {
         Some("qemu") => qemu_boot(Path::new(".")),
         Some("qemu-smoke") => qemu_smoke(Path::new(".")),
         Some("qemu-supervision-smoke") => qemu_supervision_smoke(Path::new(".")),
+        Some("display-probe") => display_probe(Path::new(".")),
 
         Some("help") | Some("--help") | Some("-h") | None => {
             print_help();
@@ -49,8 +50,54 @@ fn print_help() {
          qemu             Boot the kernel and initramfs on QEMU serial\n\
          qemu-smoke       Boot until the probe service marker or timeout\n\
          qemu-supervision-smoke  Boot and validate supervision/shutdown markers\n\
+         display-probe    Run host display backend and framebuffer discovery\n\
          help             Show this help"
     );
+}
+
+fn display_probe(root: &Path) -> ExitCode {
+    let root = match root.canonicalize() {
+        Ok(root) => root,
+        Err(error) => {
+            eprintln!("error: cannot resolve repository root: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+
+    let mut command = Command::new("cargo");
+    command
+        .current_dir(&root)
+        .args(["run", "-p", "ochre-display", "--bin", "ochre-display-probe"]);
+
+    match command.output() {
+        Ok(output) if output.status.success() => {
+            let text = String::from_utf8_lossy(&output.stdout);
+            let relevant: Vec<_> = text
+                .lines()
+                .filter(|line| {
+                    line.starts_with("OchreOS sysfs") || line.starts_with("OchreOS display:")
+                })
+                .collect();
+            for line in relevant {
+                println!("{line}");
+            }
+            if text.contains("OchreOS display:") {
+                ExitCode::SUCCESS
+            } else {
+                eprintln!("display probe exited without a display result");
+                ExitCode::FAILURE
+            }
+        }
+        Ok(output) => {
+            eprintln!("display probe exited with {}", output.status);
+            eprintln!("{}", String::from_utf8_lossy(&output.stderr));
+            ExitCode::FAILURE
+        }
+        Err(error) => {
+            eprintln!("error: could not start display probe: {error}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 fn doctor() -> ExitCode {
@@ -473,6 +520,15 @@ fn validate_boot_log(serial: &str, expected_version: &str) -> Result<(), String>
     if !serial.contains("OchreOS: service table validated; starting probe") {
         return Err("PID 1 did not validate and start the structured service table".to_owned());
     }
+    if !serial.contains("OchreOS: starting service display") {
+        return Err("PID 1 did not launch the display runtime service".to_owned());
+    }
+    if !serial.contains("OchreOS: display runtime starting") {
+        return Err("display runtime start marker is missing".to_owned());
+    }
+    if !serial.contains("OchreOS: display discovery complete") {
+        return Err("display discovery completion marker is missing".to_owned());
+    }
     if !serial.contains("OchreOS: PID 1 supervising probe service") {
         return Err("PID 1 did not enter its service supervision loop".to_owned());
     }
@@ -648,6 +704,14 @@ mod tests {
     }
 
     #[test]
+    fn accepts_display_probe_markers() {
+        let log = "OchreOS sysfs display: card1 Some(IntelI915)\nOchreOS sysfs input: event7\nOchreOS display: VirtioGpu, card0, 1024x768\nP3\n";
+        assert!(log.contains("OchreOS sysfs display:"));
+        assert!(log.contains("OchreOS sysfs input:"));
+        assert!(log.contains("OchreOS display:"));
+    }
+
+    #[test]
     fn rejects_missing_or_invalid_kernel_make_variable() {
         assert!(parse_make_variable("PATCHLEVEL = 3\n", "VERSION").is_err());
         assert!(parse_make_variable("VERSION = seven\n", "VERSION").is_err());
@@ -676,25 +740,25 @@ mod tests {
 
     #[test]
     fn accepts_complete_boot_log_without_mount_failures() {
-        let log = "Linux version 7.3.8\nRun /init as init process\nOchreOS: Rust PID 1 starting\nOchreOS: early mounts complete\nOchreOS: lifecycle signal handling ready\nOchreOS: service table validated; starting probe\nOchreOS: PID 1 supervising probe service\nOchreOS: probe service online\n";
+        let log = "Linux version 7.3.8\nRun /init as init process\nOchreOS: Rust PID 1 starting\nOchreOS: early mounts complete\nOchreOS: lifecycle signal handling ready\nOchreOS: service table validated; starting probe\nOchreOS: starting service display\nOchreOS: PID 1 supervising probe service\nOchreOS: display runtime starting\nOchreOS: probe service online\nOchreOS: display discovery complete\n";
         assert_eq!(validate_boot_log(log, "7.3.8"), Ok(()));
     }
 
     #[test]
     fn accepts_complete_shutdown_log() {
-        let log = "Linux version 7.3.8\nRun /init as init process\nOchreOS: Rust PID 1 starting\nOchreOS: early mounts complete\nOchreOS: lifecycle signal handling ready\nOchreOS: service table validated; starting probe\nOchreOS: PID 1 supervising probe service\nOchreOS: probe service online\nOchreOS: requesting PID 1 shutdown for test\nOchreOS: shutdown requested\nreboot: Power down\n";
+        let log = "Linux version 7.3.8\nRun /init as init process\nOchreOS: Rust PID 1 starting\nOchreOS: early mounts complete\nOchreOS: lifecycle signal handling ready\nOchreOS: service table validated; starting probe\nOchreOS: starting service display\nOchreOS: PID 1 supervising probe service\nOchreOS: display runtime starting\nOchreOS: probe service online\nOchreOS: display discovery complete\nOchreOS: requesting PID 1 shutdown for test\nOchreOS: shutdown requested\nreboot: Power down\n";
         assert_eq!(validate_shutdown_log(log, "7.3.8"), Ok(()));
     }
 
     #[test]
     fn rejects_incomplete_shutdown_log() {
-        let log = "Linux version 7.3.8\nRun /init as init process\nOchreOS: Rust PID 1 starting\nOchreOS: early mounts complete\nOchreOS: lifecycle signal handling ready\nOchreOS: service table validated; starting probe\nOchreOS: PID 1 supervising probe service\nOchreOS: probe service online\n";
+        let log = "Linux version 7.3.8\nRun /init as init process\nOchreOS: Rust PID 1 starting\nOchreOS: early mounts complete\nOchreOS: lifecycle signal handling ready\nOchreOS: service table validated; starting probe\nOchreOS: starting service display\nOchreOS: PID 1 supervising probe service\nOchreOS: display runtime starting\nOchreOS: probe service online\nOchreOS: display discovery complete\n";
         assert!(validate_shutdown_log(log, "7.3.8").is_err());
     }
 
     #[test]
     fn rejects_mount_failure_and_missing_kernel_banner() {
-        let mount_failure = "Linux version 7.3.8\nRun /init as init process\nOchreOS: Rust PID 1 starting\ninit: mount /proc failed\nOchreOS: early mounts complete\nOchreOS: service table validated; starting probe\nOchreOS: PID 1 supervising probe service\nOchreOS: probe service online\n";
+        let mount_failure = "Linux version 7.3.8\nRun /init as init process\nOchreOS: Rust PID 1 starting\ninit: mount /proc failed\nOchreOS: early mounts complete\nOchreOS: service table validated; starting probe\nOchreOS: starting service display\nOchreOS: PID 1 supervising probe service\nOchreOS: display runtime starting\nOchreOS: probe service online\nOchreOS: display discovery complete\n";
         assert!(validate_boot_log(mount_failure, "7.3.8").is_err());
         assert!(validate_boot_log("OchreOS: probe service online\n", "7.3.8").is_err());
         let without_signal_setup = "Linux version 7.3.8\nRun /init as init process\nOchreOS: Rust PID 1 starting\nOchreOS: early mounts complete\nOchreOS: PID 1 supervising probe service\nOchreOS: probe service online\n";

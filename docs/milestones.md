@@ -48,8 +48,8 @@ The deterministic `newc` archive booted under QEMU and reached the no-libc Rust 
 
 ## 4. Display and input foundation
 
-1. Enable/test QEMU virtio display/input and selected Intel kernel DRM drivers.
-2. Implement DRM/KMS discovery and modesetting, plus evdev enumeration and event parsing.
+1. Enable/test QEMU virtio display/input and selected Intel kernel DRM drivers. **In progress:** static display runtime discovery is verified through QEMU serial.
+2. Implement DRM/KMS discovery and modesetting, plus evdev enumeration and event parsing. **Partial:** sysfs and evdev discovery is implemented; `/dev/dri` resource queries and modesetting are next.
 3. Render a diagnostic scene with the Rust software renderer.
 4. Implement compositor protocol primitives and surface lifecycle, then client input/focus behavior.
 5. Document supported hardware and the distinction between modesetting and GPU acceleration.

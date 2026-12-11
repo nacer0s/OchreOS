@@ -5,6 +5,8 @@ members = [
     "crates/init",
     "crates/probe-service",
     "crates/coreutils",
+    "crates/display",
+    "crates/display-runtime",
     "crates/image",
     "tools/ochre-build",
 ]

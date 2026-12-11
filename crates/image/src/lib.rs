@@ -30,11 +30,13 @@ pub fn write_initramfs<W: Write>(
     service_binary: &[u8],
     uname_binary: &[u8],
     cat_binary: &[u8],
+    display_binary: &[u8],
 ) -> io::Result<()> {
     if init_binary.len() > u32::MAX as usize
         || service_binary.len() > u32::MAX as usize
         || uname_binary.len() > u32::MAX as usize
         || cat_binary.len() > u32::MAX as usize
+        || display_binary.len() > u32::MAX as usize
     {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -120,6 +122,14 @@ pub fn write_initramfs<W: Write>(
             mode: MODE_REGULAR | 0o755,
             nlink: 1,
             data: service_binary,
+            device_major: 0,
+            device_minor: 0,
+        },
+        Entry {
+            name: b"sbin/ochre-display-runtime",
+            mode: MODE_REGULAR | 0o755,
+            nlink: 1,
+            data: display_binary,
             device_major: 0,
             device_minor: 0,
         },
@@ -231,6 +241,7 @@ mod tests {
             b"rust-probe",
             b"rust-uname",
             b"rust-cat",
+            b"rust-display",
         )
         .unwrap();
         let entries = parse_entries(&archive);
@@ -248,6 +259,7 @@ mod tests {
                 "proc",
                 "sbin",
                 "sbin/ochre-probe",
+                "sbin/ochre-display-runtime",
                 "sys",
                 "TRAILER!!!"
             ]
@@ -265,6 +277,8 @@ mod tests {
         assert_eq!(entries[3].1[1], MODE_REGULAR | 0o755);
         assert_eq!(entries[9].2, b"rust-probe");
         assert_eq!(entries[9].1[1], MODE_REGULAR | 0o755);
+        assert_eq!(entries[10].2, b"rust-display");
+        assert_eq!(entries[10].1[1], MODE_REGULAR | 0o755);
     }
 
     #[test]
@@ -277,6 +291,7 @@ mod tests {
             b"same service",
             b"same uname",
             b"same cat",
+            b"same display",
         )
         .unwrap();
         write_initramfs(
@@ -285,6 +300,7 @@ mod tests {
             b"same service",
             b"same uname",
             b"same cat",
+            b"same display",
         )
         .unwrap();
         assert_eq!(first, second);
