@@ -39,7 +39,7 @@ The deterministic `newc` archive booted under QEMU and reached the no-libc Rust 
 ## 3. Base system and service lifecycle
 
 1. Implement safe mount setup and validate mount failure handling.
-2. Add service definitions, dependency ordering, restart policy, signal handling, and shutdown sequencing.
+2. Add service definitions, dependency ordering, restart policy, signal handling, and shutdown sequencing. **In progress:** structured service table and dependency/cycle validation are implemented; ordered multi-service startup remains.
 3. Implement a device-event consumer using netlink/sysfs and test event parsing independently of hardware.
 4. Add a minimal, explicitly scoped Rust utility set; document each command's supported behavior and omissions.
 5. Add VM tests for process supervision, malformed configuration, and unavailable devices.

@@ -22,8 +22,8 @@ From the repository root:
 ```text
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
-cargo build -p ochre-init -p ochre-probe-service
-cargo run -p ochre-image -- initramfs --init target/debug/ochre-init --service target/debug/ochre-probe --output out/ochre-initramfs.cpio
+cargo build -p ochre-init -p ochre-probe-service -p ochre-coreutils
+cargo run -p ochre-image -- initramfs --init target/debug/ochre-init --service target/debug/ochre-probe --uname target/debug/uname --cat target/debug/cat --output out/ochre-initramfs.cpio
 cargo run -p ochre-build -- qemu-smoke
 ```
 
@@ -42,17 +42,18 @@ The smoke checker also verifies the pinned kernel banner, kernel `/init` launch 
 To manually exercise orderly shutdown, build the test-only probe (it sends SIGTERM to PID 1 after startup) and boot interactively. This intentionally powers off the VM:
 
 ```text
-cargo build -p ochre-init -p ochre-probe-service --features ochre-probe-service/shutdown-test
-cargo run -p ochre-image -- initramfs --init target/debug/ochre-init --service target/debug/ochre-probe --output out/ochre-initramfs.cpio
-cargo run -p ochre-build -- qemu
+cargo build -p ochre-init -p ochre-probe-service -p ochre-coreutils
+cargo build -p ochre-probe-service --features ochre-probe-service/shutdown-test
+cargo run -p ochre-image -- initramfs --init target/debug/ochre-init --service target/debug/ochre-probe --uname target/debug/uname --cat target/debug/cat --output out/ochre-initramfs.cpio
+cargo run -p ochre-build -- qemu-supervision-smoke
 ```
 
 Expected final markers include `OchreOS: requesting PID 1 shutdown for test`, `OchreOS: shutdown requested`, and the kernel's `reboot: Power down`. Restore the normal probe image afterward by rebuilding without the feature, repackaging, and running `cargo run -p ochre-build -- qemu-smoke`.
 
 ## Known limitations and next work
 
-- The single hard-coded service path is `/sbin/ochre-probe`; there is no service manifest, ordering, configurable environment, restart limit, or health/readiness protocol.
-- The normal smoke test confirms signal-fd setup. A test-only probe feature has also verified SIGTERM delivery, child termination/reaping, and QEMU poweroff end-to-end; this is a manual test, not yet automated in CI. If signal setup fails, supervision falls back to `wait4` and cannot provide signal-driven shutdown.
-- There is no restart rate limit; a repeatedly exiting service is restarted after a fixed 250 ms delay.
-- No child process is started before the basic mounts finish, but there is no general dependency or failure policy.
-- Before adding production services, implement configurable service definitions, stop/restart policy, exit-status decoding, bounded backoff, and automated QEMU signal-injection coverage.
+- The probe is the first entry in a structured in-PID-1 service table; there is no file-backed manifest or general multi-service runner yet.
+- Service dependencies and cycles are validated, but startup ordering and readiness are not yet generalized across multiple services.
+- The normal smoke test confirms signal-fd setup. A test-only probe feature has verified SIGTERM delivery, child termination/reaping, and QEMU poweroff end-to-end; this is manual, not automated CI coverage.
+- Restart delays are bounded at 250 ms to 4 seconds with an eight-attempt budget. Runtime exit-status-aware policy remains to be generalized across service definitions.
+- Before production services, add file-backed definitions, configurable stop/restart policy, dependency execution, exit-status decoding, and automated QEMU signal-injection coverage.

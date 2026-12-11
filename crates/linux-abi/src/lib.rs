@@ -10,6 +10,8 @@ compile_error!("ochre-linux-abi currently supports x86_64 Linux only");
 
 /// Linux x86_64 syscall number for `read`.
 pub const SYS_READ: usize = 0;
+/// Linux x86_64 syscall number for `open`.
+pub const SYS_OPEN: usize = 2;
 /// Linux x86_64 syscall number for `poll`.
 pub const SYS_POLL: usize = 7;
 /// Linux x86_64 syscall number for `fork`.
@@ -40,10 +42,14 @@ pub const SYS_MUNMAP: usize = 11;
 pub const SYS_IOCTL: usize = 16;
 /// Linux x86_64 syscall number for `pause`.
 pub const SYS_PAUSE: usize = 34;
+/// Linux x86_64 syscall number for `uname`.
+pub const SYS_UNAME: usize = 63;
 /// Linux x86_64 syscall number for `reboot`.
 pub const SYS_REBOOT: usize = 169;
 /// Linux x86_64 syscall number for `mount`.
 pub const SYS_MOUNT: usize = 165;
+/// Linux x86_64 syscall number for `openat`.
+pub const SYS_OPENAT: usize = 257;
 /// Linux x86_64 syscall number for `signalfd4`.
 pub const SYS_SIGNALFD4: usize = 289;
 /// Linux x86_64 syscall number for `exit_group`.

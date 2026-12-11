@@ -1,0 +1,24 @@
+[package]
+name = "ochre-coreutils"
+version = "0.1.0"
+edition.workspace = true
+description = "Minimal static Rust utilities for OchreOS"
+build = "build.rs"
+
+[[bin]]
+name = "uname"
+path = "src/bin/uname.rs"
+test = false
+bench = false
+
+[[bin]]
+name = "cat"
+path = "src/bin/cat.rs"
+test = false
+bench = false
+
+[dependencies]
+ochre-linux-abi = { path = "../linux-abi" }
+
+[lints]
+workspace = true

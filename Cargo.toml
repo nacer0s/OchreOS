@@ -4,6 +4,7 @@ members = [
     "crates/linux-abi",
     "crates/init",
     "crates/probe-service",
+    "crates/coreutils",
     "crates/image",
     "tools/ochre-build",
 ]

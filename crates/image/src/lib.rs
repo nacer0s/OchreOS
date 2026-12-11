@@ -28,8 +28,14 @@ pub fn write_initramfs<W: Write>(
     writer: &mut W,
     init_binary: &[u8],
     service_binary: &[u8],
+    uname_binary: &[u8],
+    cat_binary: &[u8],
 ) -> io::Result<()> {
-    if init_binary.len() > u32::MAX as usize || service_binary.len() > u32::MAX as usize {
+    if init_binary.len() > u32::MAX as usize
+        || service_binary.len() > u32::MAX as usize
+        || uname_binary.len() > u32::MAX as usize
+        || cat_binary.len() > u32::MAX as usize
+    {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "binary exceeds the newc 32-bit file-size limit",
@@ -42,6 +48,30 @@ pub fn write_initramfs<W: Write>(
             mode: MODE_DIRECTORY | 0o755,
             nlink: 2,
             data: &[],
+            device_major: 0,
+            device_minor: 0,
+        },
+        Entry {
+            name: b"bin",
+            mode: MODE_DIRECTORY | 0o755,
+            nlink: 2,
+            data: &[],
+            device_major: 0,
+            device_minor: 0,
+        },
+        Entry {
+            name: b"bin/uname",
+            mode: MODE_REGULAR | 0o755,
+            nlink: 1,
+            data: uname_binary,
+            device_major: 0,
+            device_minor: 0,
+        },
+        Entry {
+            name: b"bin/cat",
+            mode: MODE_REGULAR | 0o755,
+            nlink: 1,
+            data: cat_binary,
             device_major: 0,
             device_minor: 0,
         },
@@ -158,7 +188,7 @@ fn write_entry<W: Write>(writer: &mut W, inode: u32, entry: &Entry<'_>) -> io::R
 
 #[cfg(test)]
 mod tests {
-    use super::{MODE_CHARACTER, MODE_REGULAR, write_initramfs};
+    use super::{MODE_CHARACTER, MODE_DIRECTORY, MODE_REGULAR, write_initramfs};
 
     fn parse_entries(archive: &[u8]) -> Vec<(String, Vec<u32>, Vec<u8>)> {
         let mut entries = Vec::new();
@@ -195,13 +225,23 @@ mod tests {
     #[test]
     fn creates_expected_initramfs_entries_and_console_node() {
         let mut archive = Vec::new();
-        write_initramfs(&mut archive, b"rust-init", b"rust-probe").unwrap();
+        write_initramfs(
+            &mut archive,
+            b"rust-init",
+            b"rust-probe",
+            b"rust-uname",
+            b"rust-cat",
+        )
+        .unwrap();
         let entries = parse_entries(&archive);
         let names: Vec<_> = entries.iter().map(|(name, _, _)| name.as_str()).collect();
         assert_eq!(
             names,
             [
                 ".",
+                "bin",
+                "bin/uname",
+                "bin/cat",
                 "dev",
                 "dev/console",
                 "init",
@@ -213,21 +253,40 @@ mod tests {
             ]
         );
 
-        let console = &entries[2].1;
+        let console = &entries[5].1;
         assert_eq!(console[1], MODE_CHARACTER | 0o600);
         assert_eq!((console[9], console[10]), (5, 1));
-        assert_eq!(entries[3].2, b"rust-init");
-        assert_eq!(entries[3].1[1], MODE_REGULAR | 0o755);
-        assert_eq!(entries[6].2, b"rust-probe");
+        assert_eq!(entries[6].2, b"rust-init");
         assert_eq!(entries[6].1[1], MODE_REGULAR | 0o755);
+        assert_eq!(entries[1].1[1], MODE_DIRECTORY | 0o755);
+        assert_eq!(entries[2].2, b"rust-uname");
+        assert_eq!(entries[2].1[1], MODE_REGULAR | 0o755);
+        assert_eq!(entries[3].2, b"rust-cat");
+        assert_eq!(entries[3].1[1], MODE_REGULAR | 0o755);
+        assert_eq!(entries[9].2, b"rust-probe");
+        assert_eq!(entries[9].1[1], MODE_REGULAR | 0o755);
     }
 
     #[test]
     fn output_is_deterministic_for_same_init_binary() {
         let mut first = Vec::new();
         let mut second = Vec::new();
-        write_initramfs(&mut first, b"same input", b"same service").unwrap();
-        write_initramfs(&mut second, b"same input", b"same service").unwrap();
+        write_initramfs(
+            &mut first,
+            b"same input",
+            b"same service",
+            b"same uname",
+            b"same cat",
+        )
+        .unwrap();
+        write_initramfs(
+            &mut second,
+            b"same input",
+            b"same service",
+            b"same uname",
+            b"same cat",
+        )
+        .unwrap();
         assert_eq!(first, second);
     }
 }

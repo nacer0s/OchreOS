@@ -13,6 +13,7 @@ const START_MESSAGE: &[u8] = b"OchreOS: Rust PID 1 starting\n";
 const READY_MESSAGE: &[u8] = b"OchreOS: early mounts complete\n";
 const SUPERVISOR_MESSAGE: &[u8] = b"OchreOS: PID 1 supervising probe service\n";
 const RESTART_MESSAGE: &[u8] = b"OchreOS: probe service exited; restarting\n";
+const BACKOFF_LIMIT_MESSAGE: &[u8] = b"OchreOS: probe service restart limit reached\n";
 const FORK_FAILURE_MESSAGE: &[u8] = b"OchreOS: fork failed; retrying\n";
 const WAIT_FAILURE_MESSAGE: &[u8] = b"OchreOS: wait4 failed; retrying\n";
 const SIGNAL_SETUP_FAILURE_MESSAGE: &[u8] = b"OchreOS: signal setup failed; using wait4 fallback\n";
@@ -41,6 +42,9 @@ const SIGNAL_INFO_SIZE: usize = 128;
 const REBOOT_MAGIC1: u64 = 0xfee1_dead;
 const REBOOT_MAGIC2: u64 = 672_274_793;
 const REBOOT_CMD_POWER_OFF: u64 = 0x4321_fedc;
+const INITIAL_RESTART_DELAY_MS: u64 = 250;
+const MAX_RESTART_DELAY_MS: u64 = 4_000;
+const MAX_RESTART_ATTEMPTS: u32 = 8;
 
 core::arch::global_asm!(
     ".global _start",
@@ -95,22 +99,62 @@ pub extern "C" fn ochre_init_main() -> ! {
 }
 
 fn supervise_probe_service() -> ! {
+    if !service_dependencies_are_valid() {
+        write_console(b"OchreOS: invalid service dependency table\n");
+        loop {
+            unsafe {
+                syscall6(SYS_PAUSE, 0, 0, 0, 0, 0, 0);
+            }
+        }
+    }
+    if service_table_has_cycle() {
+        write_console(b"OchreOS: cyclic service dependency table\n");
+        loop {
+            unsafe {
+                syscall6(SYS_PAUSE, 0, 0, 0, 0, 0, 0);
+            }
+        }
+    }
+
+    let service_count = SERVICE_TABLE.len();
+    if service_count == 0 {
+        write_console(b"OchreOS: service table is empty\n");
+        loop {
+            unsafe {
+                syscall6(SYS_PAUSE, 0, 0, 0, 0, 0, 0);
+            }
+        }
+    }
+
+    let service = &SERVICE_TABLE[0];
+    write_service_name(service);
+
     let signal_fd = setup_signal_fd();
     if errno(signal_fd).is_some() {
         write_console(SIGNAL_SETUP_FAILURE_MESSAGE);
-        supervise_probe_with_wait4();
+        supervise_services_with_wait4();
     }
 
     write_console(SIGNAL_READY_MESSAGE);
-    let mut child_pid = spawn_probe_service();
+    write_console(b"OchreOS: service table validated; starting probe\n");
+    let mut child_pid = spawn_probe_service(service);
+    let mut restart_state = RestartState::initial();
     write_console(SUPERVISOR_MESSAGE);
     loop {
         match wait_for_signal(signal_fd as i32) {
             SIGCHLD => {
-                if reap_if_exited(child_pid) {
-                    write_console(RESTART_MESSAGE);
-                    sleep_briefly();
-                    child_pid = spawn_probe_service();
+                let waited_status = reap_if_exited_status(child_pid);
+                if let Some(status) = waited_status {
+                    if restart_policy_allows(service.restart, status) && restart_state.has_budget()
+                    {
+                        write_console(RESTART_MESSAGE);
+                        restart_state = restart_state.record_failure();
+                        sleep_for_ms(restart_state.next_delay_ms());
+                        child_pid = spawn_probe_service(service);
+                    } else {
+                        write_console(BACKOFF_LIMIT_MESSAGE);
+                        shutdown(child_pid);
+                    }
                 }
             }
             SIGTERM | SIGINT => shutdown(child_pid),
@@ -200,26 +244,203 @@ fn install_signal_handler(signal: u32) -> i64 {
     }
 }
 
-fn spawn_probe_service() -> i64 {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RestartPolicy {
+    Always,
+}
+
+#[derive(Clone, Copy)]
+struct ServiceDefinition {
+    name: &'static [u8],
+    executable: &'static [u8],
+    restart: RestartPolicy,
+    dependencies: &'static [&'static [u8]],
+}
+
+const PROBE_SERVICE: ServiceDefinition = ServiceDefinition {
+    name: b"probe",
+    executable: b"/sbin/ochre-probe\0",
+    restart: RestartPolicy::Always,
+    dependencies: &[],
+};
+
+const SERVICE_TABLE: &[ServiceDefinition] = &[PROBE_SERVICE];
+
+#[derive(Clone, Copy)]
+struct RestartState {
+    consecutive_failures: u32,
+}
+
+impl RestartState {
+    const fn initial() -> Self {
+        Self {
+            consecutive_failures: 0,
+        }
+    }
+
+    const fn next_delay_ms(self) -> u64 {
+        let shift = if self.consecutive_failures > 4 {
+            4
+        } else {
+            self.consecutive_failures
+        };
+        let delay = INITIAL_RESTART_DELAY_MS << shift;
+        if delay > MAX_RESTART_DELAY_MS {
+            MAX_RESTART_DELAY_MS
+        } else {
+            delay
+        }
+    }
+
+    const fn record_failure(mut self) -> Self {
+        self.consecutive_failures = self.consecutive_failures.saturating_add(1);
+        self
+    }
+
+    const fn has_budget(self) -> bool {
+        self.consecutive_failures < MAX_RESTART_ATTEMPTS
+    }
+}
+
+const fn service_has_dependency(service: &ServiceDefinition, dependency: &[u8]) -> bool {
+    let dependencies = service.dependencies;
+    let mut index = 0;
+    while index < dependencies.len() {
+        let candidate = dependencies[index];
+        if candidate.len() == dependency.len() {
+            let mut byte = 0;
+            let mut equal = true;
+            while byte < candidate.len() {
+                if candidate[byte] != dependency[byte] {
+                    equal = false;
+                    break;
+                }
+                byte += 1;
+            }
+            if equal {
+                return true;
+            }
+        }
+        index += 1;
+    }
+    false
+}
+
+fn service_table_has_cycle() -> bool {
+    let mut service_index = 0;
+    while service_index < SERVICE_TABLE.len() {
+        let service = &SERVICE_TABLE[service_index];
+        let mut dependency_index = 0;
+        while dependency_index < service.dependencies.len() {
+            let dependency = service.dependencies[dependency_index];
+            let mut candidate_index = 0;
+            while candidate_index < SERVICE_TABLE.len() {
+                let candidate = &SERVICE_TABLE[candidate_index];
+                if candidate.name.len() == dependency.len()
+                    && service_has_dependency(candidate, service.name)
+                    && service_has_dependency(service, candidate.name)
+                {
+                    return true;
+                }
+                candidate_index += 1;
+            }
+            dependency_index += 1;
+        }
+        service_index += 1;
+    }
+    false
+}
+
+fn service_dependencies_are_valid() -> bool {
+    let mut service_index = 0;
+    while service_index < SERVICE_TABLE.len() {
+        let service = &SERVICE_TABLE[service_index];
+        let mut dependency_index = 0;
+        while dependency_index < service.dependencies.len() {
+            let dependency = service.dependencies[dependency_index];
+            let mut found = false;
+            let mut candidate_index = 0;
+            while candidate_index < SERVICE_TABLE.len() {
+                if SERVICE_TABLE[candidate_index].name.len() == dependency.len() {
+                    let mut byte = 0;
+                    let mut equal = true;
+                    while byte < dependency.len() {
+                        if SERVICE_TABLE[candidate_index].name[byte] != dependency[byte] {
+                            equal = false;
+                            break;
+                        }
+                        byte += 1;
+                    }
+                    if equal {
+                        found = true;
+                        break;
+                    }
+                }
+                candidate_index += 1;
+            }
+            if !found {
+                return false;
+            }
+            dependency_index += 1;
+        }
+        service_index += 1;
+    }
+    true
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ChildExitKind {
+    Exited(i32),
+    Signaled(u32),
+    Unknown,
+}
+
+const fn decode_wait_status(status: i32) -> ChildExitKind {
+    let signal = status & 0x7f;
+    if signal == 0 {
+        ChildExitKind::Exited((status >> 8) & 0xff)
+    } else if signal == 0x7f {
+        ChildExitKind::Unknown
+    } else {
+        ChildExitKind::Signaled(signal as u32)
+    }
+}
+
+const fn wait_exit_status(status: i32) -> Option<i32> {
+    match decode_wait_status(status) {
+        ChildExitKind::Exited(code) => Some(code),
+        ChildExitKind::Signaled(_) | ChildExitKind::Unknown => None,
+    }
+}
+
+fn write_service_name(service: &ServiceDefinition) {
+    write_console(b"OchreOS: starting service ");
+    write_console(service.name);
+    write_console(b"\n");
+}
+
+fn spawn_probe_service(service: &ServiceDefinition) -> i64 {
     loop {
         // SAFETY: fork takes no arguments. PID 1 is single-threaded; the child
         // immediately unblocks signals and execs the service image.
         let child_pid = unsafe { syscall6(SYS_FORK, 0, 0, 0, 0, 0, 0) };
         if child_pid == 0 {
-            exec_probe_service();
+            exec_service(service);
         }
         if errno(child_pid).is_some() {
             write_console(FORK_FAILURE_MESSAGE);
-            sleep_briefly();
+            sleep_for_ms(INITIAL_RESTART_DELAY_MS);
             continue;
         }
         return child_pid;
     }
 }
 
-fn supervise_probe_with_wait4() -> ! {
+fn supervise_services_with_wait4() -> ! {
+    let service = &SERVICE_TABLE[0];
+    let mut restart_state = RestartState::initial();
     loop {
-        let child_pid = spawn_probe_service();
+        let child_pid = spawn_probe_service(service);
         write_console(SUPERVISOR_MESSAGE);
         let mut status = 0_i32;
         loop {
@@ -247,8 +468,14 @@ fn supervise_probe_with_wait4() -> ! {
                 break;
             }
         }
-        write_console(RESTART_MESSAGE);
-        sleep_briefly();
+        if restart_state.has_budget() {
+            write_console(RESTART_MESSAGE);
+            restart_state = restart_state.record_failure();
+            sleep_for_ms(restart_state.next_delay_ms());
+        } else {
+            write_console(BACKOFF_LIMIT_MESSAGE);
+            shutdown(child_pid);
+        }
     }
 }
 
@@ -284,7 +511,7 @@ fn wait_for_signal(signal_fd: i32) -> u32 {
         }
         if errno(ready).is_some() {
             write_console(WAIT_FAILURE_MESSAGE);
-            sleep_briefly();
+            sleep_for_ms(INITIAL_RESTART_DELAY_MS);
             continue;
         }
         if ready == 0 || poll_fd.revents & POLLIN == 0 {
@@ -313,12 +540,19 @@ fn wait_for_signal(signal_fd: i32) -> u32 {
         }
         if errno(count) != Some(11) && errno(count) != Some(EINTR) {
             write_console(WAIT_FAILURE_MESSAGE);
-            sleep_briefly();
+            sleep_for_ms(INITIAL_RESTART_DELAY_MS);
         }
     }
 }
 
-fn reap_if_exited(child_pid: i64) -> bool {
+fn restart_policy_allows(policy: RestartPolicy, exit_status: Option<i32>) -> bool {
+    let _ = exit_status;
+    match policy {
+        RestartPolicy::Always => true,
+    }
+}
+
+fn reap_if_exited_status(child_pid: i64) -> Option<Option<i32>> {
     let mut status = 0_i32;
     // SAFETY: status is writable stack storage. WNOHANG ensures PID 1 does not
     // block when receiving a coalesced or stale SIGCHLD notification.
@@ -334,12 +568,12 @@ fn reap_if_exited(child_pid: i64) -> bool {
         )
     };
     if waited == child_pid || errno(waited) == Some(ECHILD) {
-        true
+        Some(wait_exit_status(status))
     } else if waited == 0 || errno(waited) == Some(EINTR) {
-        false
+        None
     } else {
         write_console(WAIT_FAILURE_MESSAGE);
-        false
+        None
     }
 }
 
@@ -401,7 +635,7 @@ fn shutdown(child_pid: i64) -> ! {
     }
 }
 
-fn exec_probe_service() -> ! {
+fn exec_service(service: &ServiceDefinition) -> ! {
     // The parent blocks these signals to consume them with signalfd. Restore
     // normal child behavior before exec so SIGTERM terminates the service.
     // SAFETY: SIGNAL_SET points to a valid eight-byte kernel sigset_t.
@@ -421,7 +655,7 @@ fn exec_probe_service() -> ! {
         exit(127);
     }
 
-    let path = b"/sbin/ochre-probe\0";
+    let path = service.executable;
     let argv: [*const u8; 2] = [path.as_ptr(), core::ptr::null()];
     let envp: [*const u8; 1] = [core::ptr::null()];
     // SAFETY: path, argv, and envp are NUL-terminated static/local arrays that
@@ -450,13 +684,15 @@ struct KernelTimespec {
     nanoseconds: i64,
 }
 
-fn sleep_briefly() {
+fn sleep_for_ms(milliseconds: u64) {
+    let seconds = milliseconds / 1_000;
+    let nanoseconds = ((milliseconds % 1_000) * 1_000_000) as i64;
     let delay = KernelTimespec {
-        seconds: 0,
-        nanoseconds: 250_000_000,
+        seconds: seconds as i64,
+        nanoseconds,
     };
     // SAFETY: delay points to a valid kernel timespec for the duration of the
-    // call; the remainder pointer is null and may be ignored on interruption.
+    // nanosleep call; the remainder pointer is null and may be ignored.
     unsafe {
         syscall6(
             SYS_NANOSLEEP,
@@ -532,6 +768,57 @@ fn exit(status: u64) -> ! {
 // links no unwinder, so provide the inert personality anchor locally.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_eh_personality() {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn service_table_keeps_probe_first() {
+        assert_eq!(SERVICE_TABLE.len(), 1);
+        assert_eq!(SERVICE_TABLE[0].name, b"probe");
+        assert_eq!(SERVICE_TABLE[0].executable, b"/sbin/ochre-probe\0");
+        assert!(SERVICE_TABLE[0].dependencies.is_empty());
+    }
+
+    #[test]
+    fn probe_service_dependencies_are_valid_and_cycle_free() {
+        assert!(service_dependencies_are_valid());
+        assert!(!service_table_has_cycle());
+        assert!(!service_has_dependency(&SERVICE_TABLE[0], b"missing"));
+    }
+
+    #[test]
+    fn restart_backoff_is_bounded_and_bounded_by_attempt_budget() {
+        let mut state = RestartState::initial();
+        assert_eq!(state.next_delay_ms(), 250);
+        state = state.record_failure();
+        assert_eq!(state.next_delay_ms(), 500);
+        for _ in 0..20 {
+            state = state.record_failure();
+        }
+        assert_eq!(state.next_delay_ms(), 4_000);
+        assert!(!state.has_budget());
+    }
+
+    #[test]
+    fn wait_status_distinguishes_exit_and_signal() {
+        assert_eq!(decode_wait_status(0), ChildExitKind::Exited(0));
+        assert_eq!(decode_wait_status(7 << 8), ChildExitKind::Exited(7));
+        assert_eq!(decode_wait_status(9), ChildExitKind::Signaled(9));
+        assert_eq!(decode_wait_status(0xffff), ChildExitKind::Unknown);
+        assert_eq!(wait_exit_status(0), Some(0));
+        assert_eq!(wait_exit_status(7 << 8), Some(7));
+        assert_eq!(wait_exit_status(9), None);
+    }
+
+    #[test]
+    fn restart_policy_handles_normal_and_failed_exits() {
+        assert!(restart_policy_allows(RestartPolicy::Always, Some(0)));
+        assert!(restart_policy_allows(RestartPolicy::Always, Some(1)));
+        assert!(restart_policy_allows(RestartPolicy::Always, None));
+    }
+}
 
 #[panic_handler]
 fn panic(_info: &PanicInfo<'_>) -> ! {

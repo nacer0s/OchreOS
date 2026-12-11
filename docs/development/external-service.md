@@ -2,17 +2,17 @@
 
 ## Scope
 
-PID 1 now launches the probe as a distinct static Rust executable at `/sbin/ochre-probe`. This covers the process boundary (`fork` + `execve`) and the basic parent lifecycle (`wait4` + restart). It is still a single hard-coded service, not a configurable supervisor.
+PID 1 now launches the probe as a distinct static Rust executable at `/sbin/ochre-probe`. The executable, name, dependencies, and restart policy come from a structured `ServiceDefinition` table; the initial table has one probe entry. It is not yet a file-backed service manifest or multi-service supervisor.
 
 ## Build and package
 
 From the repository root:
 
 ```text
-cargo build -p ochre-init -p ochre-probe-service
+cargo build -p ochre-init -p ochre-probe-service -p ochre-coreutils
 readelf -d target/debug/ochre-init
 readelf -d target/debug/ochre-probe
-cargo run -p ochre-image -- initramfs --init target/debug/ochre-init --service target/debug/ochre-probe --output out/ochre-initramfs.cpio
+cargo run -p ochre-image -- initramfs --init target/debug/ochre-init --service target/debug/ochre-probe --uname target/debug/uname --cat target/debug/cat --output out/ochre-initramfs.cpio
 cargo run -p ochre-build -- qemu-smoke
 ```
 
@@ -24,4 +24,4 @@ PID 1 first blocks SIGINT, SIGTERM, and SIGCHLD, installs minimal handlers so Li
 
 ## Limitations
 
-The service list is compiled into PID 1; there is no manifest, dependency ordering, credentials/sandbox policy, readiness handshake, or restart limit. The signal-fd setup and shutdown path are implemented and have been manually exercised in QEMU with a test-only probe; automated QEMU signal-injection coverage remains future work. The probe intentionally remains in `pause`. Do not treat this as a production service supervisor.
+The service table is compiled into PID 1 and validated for missing dependencies and cycles. A file-backed manifest, credentials/sandbox policy, readiness handshake, and general multi-service ordering remain future work. The bounded restart budget and signal-fd shutdown path are implemented; automated QEMU signal-injection coverage remains future work. The probe intentionally remains in `pause`. Do not treat this as a production service supervisor.

@@ -22,6 +22,7 @@ fn main() -> ExitCode {
         Some("kernel-build") => kernel_build(Path::new(".")),
         Some("qemu") => qemu_boot(Path::new(".")),
         Some("qemu-smoke") => qemu_smoke(Path::new(".")),
+        Some("qemu-supervision-smoke") => qemu_supervision_smoke(Path::new(".")),
 
         Some("help") | Some("--help") | Some("-h") | None => {
             print_help();
@@ -47,6 +48,7 @@ fn print_help() {
          kernel-build     Configure and compile the kernel bzImage\n\
          qemu             Boot the kernel and initramfs on QEMU serial\n\
          qemu-smoke       Boot until the probe service marker or timeout\n\
+         qemu-supervision-smoke  Boot and validate supervision/shutdown markers\n\
          help             Show this help"
     );
 }
@@ -347,6 +349,111 @@ fn qemu_smoke(root: &Path) -> ExitCode {
     }
 }
 
+fn qemu_supervision_smoke(root: &Path) -> ExitCode {
+    let (kernel, initramfs) = match boot_inputs(root) {
+        Ok(inputs) => inputs,
+        Err(error) => {
+            eprintln!("error: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let root = match root.canonicalize() {
+        Ok(root) => root,
+        Err(error) => {
+            eprintln!("error: cannot resolve repository root: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let expected_version = match kernel_version(&root) {
+        Ok(version) => version,
+        Err(error) => {
+            eprintln!("error: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+
+    let serial_log = root.join("out/qemu-supervision-smoke-serial.log");
+    if let Err(error) = std::fs::File::create(&serial_log) {
+        eprintln!(
+            "error: cannot truncate serial log {}: {error}",
+            serial_log.display()
+        );
+        return ExitCode::FAILURE;
+    }
+    let serial_target = format!("file:{}", serial_log.display());
+    let mut child = match qemu_command(&kernel, &initramfs, &serial_target)
+        .stdout(Stdio::null())
+        .stderr(Stdio::inherit())
+        .spawn()
+    {
+        Ok(child) => child,
+        Err(error) => {
+            eprintln!("error: could not start QEMU: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+
+    println!("Waiting up to 60 seconds for supervised shutdown markers");
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let output = std::fs::read_to_string(&serial_log).unwrap_or_default();
+        if output.contains("reboot: Power down") {
+            let _ = child.kill();
+            let _ = child.wait();
+            return match validate_shutdown_log(&output, &expected_version) {
+                Ok(()) => {
+                    println!(
+                        "QEMU supervision smoke test passed; serial log: {}",
+                        serial_log.display()
+                    );
+                    ExitCode::SUCCESS
+                }
+                Err(error) => {
+                    eprintln!("QEMU supervision smoke test failed: {error}");
+                    eprintln!("Serial output:\n{output}");
+                    ExitCode::FAILURE
+                }
+            };
+        }
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                eprintln!("QEMU exited before supervised shutdown markers: {status}");
+                eprintln!("Serial output:\n{output}");
+                return ExitCode::FAILURE;
+            }
+            Err(error) => {
+                eprintln!("error: could not check QEMU status: {error}");
+                let _ = child.kill();
+                let _ = child.wait();
+                return ExitCode::FAILURE;
+            }
+            Ok(None) => {}
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            eprintln!("QEMU supervision smoke test timed out; serial output:\n{output}");
+            return ExitCode::FAILURE;
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+}
+
+fn validate_shutdown_log(serial: &str, expected_version: &str) -> Result<(), String> {
+    validate_boot_log(serial, expected_version)?;
+    let required = [
+        "OchreOS: requesting PID 1 shutdown for test",
+        "OchreOS: shutdown requested",
+        "reboot: Power down",
+    ];
+    for marker in required {
+        if !serial.contains(marker) {
+            return Err(format!("shutdown marker is missing: {marker}"));
+        }
+    }
+    Ok(())
+}
+
 fn validate_boot_log(serial: &str, expected_version: &str) -> Result<(), String> {
     if !serial.contains(&format!("Linux version {expected_version}")) {
         return Err(format!("expected Linux {expected_version} boot banner"));
@@ -362,6 +469,9 @@ fn validate_boot_log(serial: &str, expected_version: &str) -> Result<(), String>
     }
     if !serial.contains("OchreOS: lifecycle signal handling ready") {
         return Err("PID 1 did not initialize lifecycle signal handling".to_owned());
+    }
+    if !serial.contains("OchreOS: service table validated; starting probe") {
+        return Err("PID 1 did not validate and start the structured service table".to_owned());
     }
     if !serial.contains("OchreOS: PID 1 supervising probe service") {
         return Err("PID 1 did not enter its service supervision loop".to_owned());
@@ -529,7 +639,7 @@ fn parse_make_variable(contents: &str, name: &str) -> Result<u32, String> {
 mod tests {
     use super::{
         apply_config_settings, config_contains, parse_config_fragment, parse_make_variable,
-        validate_boot_log,
+        validate_boot_log, validate_shutdown_log,
     };
 
     #[test]
@@ -566,13 +676,25 @@ mod tests {
 
     #[test]
     fn accepts_complete_boot_log_without_mount_failures() {
-        let log = "Linux version 7.3.8\nRun /init as init process\nOchreOS: Rust PID 1 starting\nOchreOS: early mounts complete\nOchreOS: lifecycle signal handling ready\nOchreOS: PID 1 supervising probe service\nOchreOS: probe service online\n";
+        let log = "Linux version 7.3.8\nRun /init as init process\nOchreOS: Rust PID 1 starting\nOchreOS: early mounts complete\nOchreOS: lifecycle signal handling ready\nOchreOS: service table validated; starting probe\nOchreOS: PID 1 supervising probe service\nOchreOS: probe service online\n";
         assert_eq!(validate_boot_log(log, "7.3.8"), Ok(()));
     }
 
     #[test]
+    fn accepts_complete_shutdown_log() {
+        let log = "Linux version 7.3.8\nRun /init as init process\nOchreOS: Rust PID 1 starting\nOchreOS: early mounts complete\nOchreOS: lifecycle signal handling ready\nOchreOS: service table validated; starting probe\nOchreOS: PID 1 supervising probe service\nOchreOS: probe service online\nOchreOS: requesting PID 1 shutdown for test\nOchreOS: shutdown requested\nreboot: Power down\n";
+        assert_eq!(validate_shutdown_log(log, "7.3.8"), Ok(()));
+    }
+
+    #[test]
+    fn rejects_incomplete_shutdown_log() {
+        let log = "Linux version 7.3.8\nRun /init as init process\nOchreOS: Rust PID 1 starting\nOchreOS: early mounts complete\nOchreOS: lifecycle signal handling ready\nOchreOS: service table validated; starting probe\nOchreOS: PID 1 supervising probe service\nOchreOS: probe service online\n";
+        assert!(validate_shutdown_log(log, "7.3.8").is_err());
+    }
+
+    #[test]
     fn rejects_mount_failure_and_missing_kernel_banner() {
-        let mount_failure = "Linux version 7.3.8\nRun /init as init process\nOchreOS: Rust PID 1 starting\ninit: mount /proc failed\nOchreOS: early mounts complete\nOchreOS: PID 1 supervising probe service\nOchreOS: probe service online\n";
+        let mount_failure = "Linux version 7.3.8\nRun /init as init process\nOchreOS: Rust PID 1 starting\ninit: mount /proc failed\nOchreOS: early mounts complete\nOchreOS: service table validated; starting probe\nOchreOS: PID 1 supervising probe service\nOchreOS: probe service online\n";
         assert!(validate_boot_log(mount_failure, "7.3.8").is_err());
         assert!(validate_boot_log("OchreOS: probe service online\n", "7.3.8").is_err());
         let without_signal_setup = "Linux version 7.3.8\nRun /init as init process\nOchreOS: Rust PID 1 starting\nOchreOS: early mounts complete\nOchreOS: PID 1 supervising probe service\nOchreOS: probe service online\n";

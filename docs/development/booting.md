@@ -13,8 +13,8 @@ From the repository root:
 ```text
 cargo run -p ochre-build -- doctor
 cargo run -p ochre-build -- kernel-build
-cargo build -p ochre-init -p ochre-probe-service
-cargo run -p ochre-image -- initramfs --init target/debug/ochre-init --service target/debug/ochre-probe --output out/ochre-initramfs.cpio
+cargo build -p ochre-init -p ochre-probe-service -p ochre-coreutils
+cargo run -p ochre-image -- initramfs --init target/debug/ochre-init --service target/debug/ochre-probe --uname target/debug/uname --cat target/debug/cat --output out/ochre-initramfs.cpio
 ```
 
 `kernel-build` first regenerates `out/kernel/.config` using `configs/x86_64.fragment`, then invokes Kbuild for `bzImage` with two parallel jobs. The source checkout remains at `kernel/`; generated files stay under root `out/kernel/`. Two jobs are a conservative setting for the current host's observed 7.4 GiB RAM and approximately 2.8 GiB available at inspection. Change the build policy only with a documented memory-safe override.
