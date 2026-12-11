@@ -1,0 +1,17 @@
+{
+  "name": "OchreOS",
+  "short_name": "OchreOS",
+  "description": "A Rust-first Linux distribution paired with the Forma desktop environment.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#fff8f3",
+  "theme_color": "#925329",
+  "icons": [
+    {
+      "src": "apple-touch-icon.svg",
+      "sizes": "180x180",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

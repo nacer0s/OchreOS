@@ -3,207 +3,220 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#1c1917">
-  <meta name="description" content="OchreOS is a Rust-first Linux distribution with the Forma desktop environment.">
-  <title>OchreOS — A Rust-first Linux distribution</title>
+  <meta name="theme-color" content="#fff8f3">
+  <meta name="description" content="OchreOS is a Rust-first Linux distribution paired with the Forma desktop environment.">
+  <title>OchreOS — Linux, built in Rust</title>
+
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="apple-touch-icon.svg">
+  <link rel="manifest" href="site.webmanifest">
+
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Google+Sans+Text:wght@400;500;600;700&family=Google+Sans+Display:wght@400;500;600;700&family=Google+Sans+Flex:opsz,wght,ROND@8..144,400..700,0..100&family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,400,0..1,0&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;600;700&family=Google+Sans+Text:wght@400;500;600;700&family=Google+Sans+Flex:opsz,wght,GRAD,ROND@8..144,400..700,-200..150,0..100&family=Google+Sans+Code:wght@400;500;600&family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,400,0..1,0&family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,400,0..1,0&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
   <script src="script.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
 
-  <header class="topbar">
-    <a class="brand" href="#top" aria-label="OchreOS home">
-      <span class="brand-mark" aria-hidden="true"><span></span></span>
+  <header class="top-app-bar">
+    <a class="wordmark" href="#top" aria-label="OchreOS home">
+      <span class="wordmark-mark" aria-hidden="true"><span></span></span>
       <span>OchreOS</span>
     </a>
-    <nav class="nav" aria-label="Primary navigation">
-      <a href="#vision">Vision</a>
-      <a href="#progress">Progress</a>
-      <a href="#roadmap">Roadmap</a>
-      <a href="https://github.com/nacer0s/OchreOS">Source</a>
+
+    <nav class="top-nav" aria-label="Primary navigation">
+      <a class="nav-item active" href="#overview">Overview</a>
+      <a class="nav-item" href="#foundation">Foundation</a>
+      <a class="nav-item" href="#roadmap">Roadmap</a>
     </nav>
+
+    <a class="icon-link" href="https://github.com/nacer0s/OchreOS" aria-label="View OchreOS on GitHub">
+      <span class="material-symbols-rounded" aria-hidden="true">code</span>
+    </a>
   </header>
 
   <main id="main">
     <section class="hero" id="top">
-      <div class="hero-copy">
-        <p class="eyebrow"><span></span> Building the foundations</p>
-        <h1>A Linux system,<br><em>in Rust.</em></h1>
-        <p class="lede">OchreOS is a Rust-first Linux distribution paired with Forma, a native desktop environment shaped by calm surfaces and expressive Material 3 principles.</p>
+      <div class="hero-content" id="overview">
+        <div class="eyebrow"><span class="material-symbols-rounded" aria-hidden="true">deployed_code</span> Independent system build</div>
+        <h1>A Linux system,<br><span>built in Rust.</span></h1>
+        <p class="hero-lede">OchreOS is a Rust-first operating system paired with <strong>Forma</strong>, a native desktop built around the expressive energy of Material 3.</p>
         <div class="hero-actions">
-          <a class="button primary" href="#progress"><span>See the progress</span><span class="material-symbols-rounded" aria-hidden="true">south</span></a>
-          <a class="button secondary" href="https://github.com/nacer0s/OchreOS"><span>View on GitHub</span><span class="material-symbols-rounded" aria-hidden="true">arrow_outward</span></a>
+          <a class="button filled" href="#foundation"><span>Explore the build</span><span class="material-symbols-rounded" aria-hidden="true">arrow_downward</span></a>
+          <a class="button outlined" href="https://github.com/nacer0s/OchreOS"><span>Source repository</span><span class="material-symbols-rounded" aria-hidden="true">open_in_new</span></a>
         </div>
+        <dl class="hero-facts" aria-label="Project facts">
+          <div><dt>Target</dt><dd>x86_64</dd></div>
+          <div><dt>Kernel</dt><dd>Linux 7.3.8</dd></div>
+          <div><dt>Boot</dt><dd>QEMU verified</dd></div>
+        </dl>
       </div>
 
-      <div class="hero-art" aria-label="Forma desktop concept">
-        <div class="desktop-window">
-          <div class="window-top">
-            <div class="window-dots"><i></i><i></i><i></i></div>
-            <span>Forma workspace</span>
+      <div class="hero-visual" aria-label="Forma desktop concept">
+        <div class="visual-grid"></div>
+        <div class="orb orb-coral"></div>
+        <div class="orb orb-sage"></div>
+        <div class="device-shell">
+          <div class="device-bar">
+            <div class="device-actions"><i></i><i></i><i></i></div>
+            <div class="device-title"><span class="material-symbols-rounded">desktop_windows</span> Forma workspace</div>
+            <div class="device-status"><span></span> Online</div>
           </div>
-          <div class="desktop-content">
-            <aside class="desktop-sidebar">
-              <span class="shape shape-a"></span>
-              <span class="shape shape-b"></span>
-              <span class="shape shape-c"></span>
-              <span class="shape shape-d"></span>
+          <div class="device-body">
+            <aside class="device-rail">
+              <button class="rail-button active" aria-label="Workspace"><span class="material-symbols-rounded">grid_view</span></button>
+              <button class="rail-button" aria-label="Terminal"><span class="material-symbols-rounded">terminal</span></button>
+              <button class="rail-button" aria-label="Files"><span class="material-symbols-rounded">folder</span></button>
+              <button class="rail-button" aria-label="Settings"><span class="material-symbols-rounded">settings</span></button>
             </aside>
-            <div class="desktop-panels">
-              <article class="panel wide">
-                <div class="panel-label">System</div>
-                <strong>All foundations</strong>
-                <div class="status-line"><span></span> Kernel booted</div>
+            <div class="workspace">
+              <article class="surface-card system-card">
+                <div class="card-heading"><span class="card-kicker">System state</span><span class="material-symbols-rounded">more_horiz</span></div>
+                <div class="system-glyph"><span class="material-symbols-rounded">memory</span></div>
+                <h3>Foundations ready</h3>
+                <p><span class="health-dot"></span> Kernel + PID 1</p>
               </article>
-              <article class="panel orange"><span>Rust</span><strong>01</strong></article>
-              <article class="panel pale"><span>Forma</span><strong>02</strong></article>
-              <article class="panel wide terminal">
-                <div class="terminal-dots"><i></i><i></i><i></i></div>
-                <code>OchreOS: Rust PID 1 starting</code>
-                <code>OchreOS: lifecycle signal handling ready</code>
-                <code>OchreOS: probe service online</code>
+              <article class="surface-card rust-card">
+                <span class="card-kicker">Runtime</span>
+                <span class="surface-icon"><span class="material-symbols-rounded">terminal</span></span>
+                <strong>Rust</strong>
+              </article>
+              <article class="surface-card forma-card">
+                <span class="card-kicker">Desktop</span>
+                <span class="surface-icon"><span class="material-symbols-rounded">widgets</span></span>
+                <strong>Forma</strong>
+              </article>
+              <article class="surface-card console-card">
+                <div class="console-header"><div><i></i><i></i><i></i></div><span>serial://ochre</span></div>
+                <code><span>[ok]</span> Rust PID 1 starting</code>
+                <code><span>[ok]</span> lifecycle signal handling ready</code>
+                <code><span>[ok]</span> probe service online</code>
               </article>
             </div>
           </div>
         </div>
-        <div class="orbit orbit-one"></div>
-        <div class="orbit orbit-two"></div>
       </div>
     </section>
 
-    <section class="manifesto" id="vision">
-      <p class="section-kicker">01 — Vision</p>
-      <div class="manifesto-grid">
-        <h2>Not another shell.<br><em>A complete system.</em></h2>
-        <div class="manifesto-copy">
-          <p>OchreOS starts where conventional distributions leave their oldest assumptions behind: Rust first-party userland, direct Linux system interfaces, and a desktop designed around the system—not added on top of it.</p>
-          <p>The kernel remains Linux. The first-party runtime, services, tools, compositor, and applications are being built in Rust, without GNU coreutils, BusyBox, systemd, or X11 runtime dependencies.</p>
-        </div>
+    <section class="proof-strip" aria-label="Verified project foundations">
+      <div><span class="proof-icon"><span class="material-symbols-rounded">verified</span></span><p><b>Direct kernel boot</b><span>Linux 7.3.8 in QEMU</span></p></div>
+      <div><span class="proof-icon"><span class="material-symbols-rounded">terminal</span></span><p><b>Rust PID 1</b><span>No libc runtime dependency</span></p></div>
+      <div><span class="proof-icon"><span class="material-symbols-rounded">inventory_2</span></span><p><b>Rust initramfs</b><span>Deterministic newc CPIO</span></p></div>
+      <div><span class="proof-icon"><span class="material-symbols-rounded">power_settings_new</span></span><p><b>Lifecycle control</b><span>Signals + supervised service</span></p></div>
+    </section>
+
+    <section class="foundation" id="foundation">
+      <div class="section-heading">
+        <p class="section-label"><span>01</span> Foundation</p>
+        <h2>One system.<br><span>Every layer intentional.</span></h2>
+        <p>OchreOS does not add a polished layer to a conventional distribution. It replaces its assumptions, from PID 1 through the desktop, with code owned by the project.</p>
       </div>
 
-      <div class="principles">
-        <article>
-          <span class="number">01</span>
-          <div class="icon rust-icon" aria-hidden="true"><span class="material-symbols-rounded">terminal</span></div>
-          <h3>Rust first</h3>
-          <p>Memory-safe first-party code across boot, process supervision, utilities, graphics, and applications.</p>
+      <div class="foundation-grid">
+        <article class="feature-card feature-large rust-feature">
+          <div class="feature-icon"><span class="material-symbols-rounded">deployed_code</span></div>
+          <div class="feature-copy">
+            <p class="feature-label">Runtime</p>
+            <h3>Rust by default</h3>
+            <p>First-party userland, process supervision, utilities, graphics, and applications use Rust. The pinned Linux kernel remains the kernel exception.</p>
+          </div>
+          <div class="rust-glyph" aria-hidden="true"><span>R</span></div>
         </article>
-        <article>
-          <span class="number">02</span>
-          <div class="icon kernel-icon" aria-hidden="true"><span class="material-symbols-rounded">memory</span></div>
+
+        <article class="feature-card kernel-feature">
+          <div class="feature-icon"><span class="material-symbols-rounded">memory</span></div>
+          <p class="feature-label">Kernel</p>
           <h3>Linux grounded</h3>
-          <p>Pinned Linux 7.3.8 source, out-of-tree builds, raw system interfaces, and no hidden runtime stack.</p>
+          <p>Linux 7.3.8 stays pinned while out-of-tree builds stay under <code>out/</code>.</p>
         </article>
-        <article>
-          <span class="number">03</span>
-          <div class="icon forma-icon" aria-hidden="true"><span class="material-symbols-rounded">grid_view</span></div>
+
+        <article class="feature-card forma-feature">
+          <div class="feature-icon"><span class="material-symbols-rounded">grid_view</span></div>
+          <p class="feature-label">Desktop</p>
           <h3>Forma native</h3>
-          <p>A Material 3 expressive desktop language with warm surfaces, expressive shapes, and deliberate motion.</p>
+          <p>Warm surfaces, expressive shapes, spring-like motion, and deliberate accessibility.</p>
+          <div class="forma-shapes" aria-hidden="true"><i></i><i></i><i></i></div>
         </article>
       </div>
     </section>
 
-    <section class="progress" id="progress">
-      <p class="section-kicker">02 — Live progress</p>
-      <div class="progress-heading">
-        <h2>The foundation is<br><em>already booting.</em></h2>
-        <p>A direct-kernel QEMU boot now reaches a Rust PID 1, mounts the early filesystems, initializes lifecycle signals, and starts a separate static Rust service.</p>
+    <section class="boot-section">
+      <div class="boot-copy">
+        <p class="section-label light"><span>02</span> Live progress</p>
+        <h2>The foundation<br><span>is already booting.</span></h2>
+        <p>The VM reaches a real Rust PID 1, not a shell wrapped around Linux. It mounts the early filesystems and launches a separate static Rust service.</p>
+        <a class="button tonal-light" href="booting.html"><span>Read the boot guide</span><span class="material-symbols-rounded" aria-hidden="true">arrow_forward</span></a>
       </div>
 
-      <div class="boot-card">
-        <div class="boot-card-top">
-          <div>
-            <span class="status-dot"></span>
-            <strong>Verified QEMU boot</strong>
-          </div>
-          <span>Linux 7.3.8</span>
+      <div class="boot-console">
+        <div class="console-titlebar">
+          <div class="console-dots"><i></i><i></i><i></i></div>
+          <span>qemu · serial console</span>
+          <span class="verified-badge"><span class="material-symbols-rounded">check</span> Verified</span>
         </div>
-        <div class="boot-grid">
-          <div class="boot-terminal">
-            <div class="terminal-bar">
-              <div class="terminal-dots"><i></i><i></i><i></i></div>
-              <span>serial console</span>
-            </div>
-            <pre><span class="muted">[kernel]</span> Run /init as init process
-<span class="accent">OchreOS:</span> Rust PID 1 starting
-<span class="accent">OchreOS:</span> early mounts complete
-<span class="accent">OchreOS:</span> lifecycle signal handling ready
-<span class="accent">OchreOS:</span> PID 1 supervising probe service
-<span class="accent">OchreOS:</span> probe service online</pre>
-          </div>
-          <div class="boot-stats">
-            <div><span>System</span><strong>x86_64</strong></div>
-            <div><span>Runtime</span><strong>no_std</strong></div>
-            <div><span>Archive</span><strong>newc CPIO</strong></div>
-            <div><span>Graphics</span><strong>Software first</strong></div>
-          </div>
+        <div class="console-lines">
+          <div><span class="line-number">01</span><code><b>[kernel]</b> Run /init as init process</code></div>
+          <div><span class="line-number">02</span><code><b>OchreOS:</b> Rust PID 1 starting</code></div>
+          <div><span class="line-number">03</span><code><b>OchreOS:</b> early mounts complete</code></div>
+          <div><span class="line-number">04</span><code><b>OchreOS:</b> lifecycle signal handling ready</code></div>
+          <div><span class="line-number">05</span><code><b>OchreOS:</b> PID 1 supervising probe service</code></div>
+          <div><span class="line-number">06</span><code><b>OchreOS:</b> probe service online</code></div>
         </div>
-      </div>
-
-      <div class="completed-list">
-        <article><span>✓</span><div><small>Milestone 1</small><strong>Rust workspace + pinned kernel</strong></div></article>
-        <article><span>✓</span><div><small>Milestone 2</small><strong>PID 1, initramfs, and QEMU boot</strong></div></article>
-        <article><span>✓</span><div><small>Lifecycle</small><strong>External service + controlled shutdown</strong></div></article>
       </div>
     </section>
 
     <section class="roadmap" id="roadmap">
-      <p class="section-kicker">03 — Roadmap</p>
-      <div class="roadmap-heading">
-        <h2>Built in layers.<br><em>Released with purpose.</em></h2>
+      <div class="section-heading roadmap-heading">
+        <p class="section-label"><span>03</span> Roadmap</p>
+        <h2>Built in layers.<br><span>Released with purpose.</span></h2>
       </div>
-      <div class="timeline">
-        <article class="active">
-          <div class="timeline-marker"><span></span></div>
-          <small>Current</small>
+
+      <div class="roadmap-grid">
+        <article class="milestone-card active">
+          <div class="milestone-top"><span class="milestone-index">01</span><span class="milestone-state"><i></i> Current</span></div>
+          <span class="milestone-icon"><span class="material-symbols-rounded">build</span></span>
           <h3>Base system</h3>
-          <p>Service definitions, restart policy, utilities, device events, and stable lifecycle testing.</p>
+          <p>Service definitions, restart policy, utilities, device events, and stable lifecycle tests.</p>
         </article>
-        <article>
-          <div class="timeline-marker"><span></span></div>
-          <small>Next</small>
+        <article class="milestone-card">
+          <div class="milestone-top"><span class="milestone-index">02</span><span class="milestone-state">Next</span></div>
+          <span class="milestone-icon"><span class="material-symbols-rounded">monitor</span></span>
           <h3>Display &amp; input</h3>
-          <p>Virtio and Intel drivers, DRM/KMS discovery, evdev, and a Rust software-rendered diagnostic scene.</p>
+          <p>Virtio and Intel DRM, KMS discovery, evdev, and a Rust software-rendered scene.</p>
         </article>
-        <article>
-          <div class="timeline-marker"><span></span></div>
-          <small>Following</small>
-          <h3>Forma</h3>
-          <p>Compositor primitives, native surfaces, expressive components, motion, and the desktop shell.</p>
+        <article class="milestone-card">
+          <div class="milestone-top"><span class="milestone-index">03</span><span class="milestone-state">Later</span></div>
+          <span class="milestone-icon"><span class="material-symbols-rounded">window</span></span>
+          <h3>Forma desktop</h3>
+          <p>Compositor primitives, native surfaces, components, motion, and the desktop shell.</p>
         </article>
-        <article>
-          <div class="timeline-marker"><span></span></div>
-          <small>Later</small>
+        <article class="milestone-card">
+          <div class="milestone-top"><span class="milestone-index">04</span><span class="milestone-state">Future</span></div>
+          <span class="milestone-icon"><span class="material-symbols-rounded">hardware</span></span>
           <h3>Bare metal</h3>
-          <p>EFI and disk images, Intel UHD decision gates, hardware qualification, and repeatable releases.</p>
+          <p>EFI, disk images, hardware qualification, and repeatable releases for real machines.</p>
         </article>
       </div>
     </section>
 
-    <section class="cta">
-      <div class="cta-orb orb-left"></div>
-      <div class="cta-orb orb-right"></div>
-      <p>Follow the build</p>
-      <h2>Small steps.<br><em>System-wide intent.</em></h2>
-      <a class="button primary light" href="https://github.com/nacer0s/OchreOS"><span>Explore the repository</span><span class="material-symbols-rounded" aria-hidden="true">arrow_outward</span></a>
+    <section class="closing">
+      <div class="closing-art" aria-hidden="true">
+        <div class="closing-ring ring-one"></div>
+        <div class="closing-ring ring-two"></div>
+        <div class="closing-core"><span class="material-symbols-rounded">terminal</span></div>
+      </div>
+      <p>Build in the open</p>
+      <h2>Small steps.<br><span>System-wide intent.</span></h2>
+      <a class="button inverse" href="https://github.com/nacer0s/OchreOS"><span>Explore the repository</span><span class="material-symbols-rounded" aria-hidden="true">arrow_outward</span></a>
     </section>
   </main>
 
-  <footer>
-    <a class="brand footer-brand" href="#top">
-      <span class="brand-mark" aria-hidden="true"><span></span></span>
-      <span>OchreOS</span>
-    </a>
+  <footer class="footer">
+    <a class="wordmark" href="#top"><span class="wordmark-mark"><span></span></span><span>OchreOS</span></a>
     <p>Rust-first Linux. Forma-native desktop.</p>
-    <div>
-      <a href="https://github.com/nacer0s/OchreOS">GitHub</a>
-      <a href="booting.html">Boot guide</a>
-      <a href="milestones.html">Milestones</a>
-    </div>
+    <nav aria-label="Footer navigation"><a href="https://github.com/nacer0s/OchreOS">GitHub</a><a href="booting.html">Boot guide</a><a href="milestones.html">Milestones</a></nav>
   </footer>
 </body>
 </html>
